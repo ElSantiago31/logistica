@@ -198,7 +198,7 @@ async function loadStaffUsers() {
     const token = getToken();
     const res = await fetch('/api/auth/admins', {headers: {'Authorization': 'Bearer ' + token}});
     const admins = await res.json();
-    allStaffUsers = admins.filter(a => ['checkin','intendencia'].includes(a.user_type));
+    allStaffUsers = admins.filter(a => ['checkin'].includes(a.user_type));
     renderStaffLists();
 }
 
@@ -244,8 +244,8 @@ function onStaffCbChange(cb) {
 function renderStaffLists() {
     const render = (containerId, role) => {
         const container = document.getElementById(containerId);
-        // 'checkin' incluye 'intendencia' (roles fusionados para staff de evento).
-        const roleFilter = role === 'checkin' ? ['checkin','intendencia'] : [role];
+        // El rol 'intendencia' fue eliminado (fusión histórica en 'checkin').
+        const roleFilter = [role];
         const users = allStaffUsers.filter(u => roleFilter.includes(u.user_type));
         const ops = addedOperators.filter(o => o.staffRole === role);
         if (!users.length && !ops.length) {

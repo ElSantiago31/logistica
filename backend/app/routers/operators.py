@@ -417,7 +417,7 @@ async def search_operators_for_staff(
 
     Pensado para el buscador de la sección 'Personal del Sistema' al crear/editar
     eventos: permite asignar operadores (y usuarios checkin/intendencia) como
-    checkin/intendencia de un evento.
+    checkin de un evento.
     Devuelve {user_id, full_name, document_number, photo}.
     """
     from sqlalchemy import or_, func as sql_func
@@ -427,7 +427,7 @@ async def search_operators_for_staff(
         select(User, Operator)
         .outerjoin(Operator, Operator.user_id == User.id)
         .where(
-            User.user_type.in_(["operator", "checkin", "intendencia"]),
+            User.user_type.in_(["operator", "checkin"]),
             User.is_active == True,
             or_(
                 sql_func.lower(User.first_name).like(term),

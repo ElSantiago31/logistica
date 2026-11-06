@@ -451,9 +451,9 @@ async def quick_add(
     quedar sin asignaciones activas.
     """
     # Roles que pueden incorporar personal de última hora: management,
-    # coordinadores y el staff de Check-in e Indumentaria (intendencia
-    # quedó fusionada en check-in). Ver permissions.py.
-    if user.user_type not in ("superadmin", "admin", "coordinator", "checkin", "intendencia"):
+    # coordinadores y el staff de Check-in e Indumentaria (el rol
+    # 'intendencia' fue eliminado: quedó fusionado en check-in).
+    if user.user_type not in ("superadmin", "admin", "coordinator", "checkin"):
         raise HTTPException(403, "Sin permisos")
     event = await svc.get_event(db, event_id)
     if not event:
@@ -470,7 +470,7 @@ async def get_assignments(
 ):
     """Get all assignments for an event.
     Operadores asignados como staff (checkin) también pueden verlas."""
-    if user.user_type not in ("superadmin", "admin", "checkin", "intendencia"):
+    if user.user_type not in ("superadmin", "admin", "checkin"):
         # Operador: validar asignación de staff para este evento
         from sqlalchemy import select as sel
         from app.models.events import EventStaffAssignment
@@ -546,12 +546,12 @@ async def set_event_staff(
     )
 
     created = 0
-    # 'intendencia' se normaliza a 'checkin' (roles fusionados funcionalmente).
-    VALID_STAFF_ROLES = {"checkin", "intendencia"}
+    # El rol 'intendencia' fue eliminado (fusión histórica en 'checkin').
+    VALID_STAFF_ROLES = {"checkin"}
     for staff_role, user_ids in data.items():
         if staff_role not in VALID_STAFF_ROLES:
             continue
-        effective_role = "checkin" if staff_role == "intendencia" else staff_role
+        effective_role = staff_role
         for uid_str in (user_ids or []):
             try:
                 uid = uuid.UUID(str(uid_str))
@@ -640,7 +640,7 @@ async def update_assignment_uniform(
         raise HTTPException(404, "Asignación no encontrada")
 
     # Validar permisos
-    if user.user_type not in ("superadmin", "admin", "checkin", "intendencia"):
+    if user.user_type not in ("superadmin", "admin", "checkin"):
         # Operador: debe tener asignación de staff checkin para este evento
         sa_r = await db.execute(
             sel(EventStaffAssignment).where(
@@ -679,7 +679,7 @@ async def checkin_assignment(
         raise HTTPException(404, "Asignaciรณn no encontrada")
 
     # Validar permisos
-    if user.user_type not in ("superadmin", "admin", "checkin", "intendencia"):
+    if user.user_type not in ("superadmin", "admin", "checkin"):
         # Operador: debe tener asignaciรณn de staff checkin para este evento
         sa_r = await db.execute(
             sel(EventStaffAssignment).where(

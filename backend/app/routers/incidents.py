@@ -71,8 +71,8 @@ async def _resolve_user_name(db: AsyncSession, user_id: uuid.UUID | None) -> str
 # ---------------------------------------------------------------------------
 
 # Roles con acceso completo al módulo: management + staff de puerta
-# (rol Check-in; intendencia quedó fusionada en check-in).
-INCIDENTS_BASE_ROLES = ("superadmin", "admin", "checkin", "intendencia")
+# (rol Check-in; el rol 'intendencia' fue eliminado: quedó fusionado en check-in).
+INCIDENTS_BASE_ROLES = ("superadmin", "admin", "checkin")
 
 
 async def _require_incidents_access(
@@ -95,7 +95,7 @@ async def _require_incidents_access(
             select(EventStaffAssignment.id).where(
                 EventStaffAssignment.event_id == event_id,
                 EventStaffAssignment.user_id == user.id,
-                EventStaffAssignment.staff_role.in_(("checkin", "intendencia")),
+                EventStaffAssignment.staff_role.in_(("checkin",)),
                 EventStaffAssignment.is_active == True,
             )
         )

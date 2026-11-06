@@ -39,7 +39,7 @@
     const u = JSON.parse(localStorage.getItem('user') || '{}');
     // Operadores asignados como checkin también pueden acceder.
     // Coordinadores con cupos también usan esta vista (reportar novedades/vetos).
-    if (!t || !['checkin', 'intendencia', 'superadmin', 'admin', 'operator'].includes(u.user_type)) {
+    if (!t || !['checkin', 'superadmin', 'admin', 'operator'].includes(u.user_type)) {
         location.href = '/admin/login';
         return;
     }
@@ -47,7 +47,6 @@
     const badge = document.getElementById('roleBadge');
     const roleMap = {
         checkin: {text: 'Check-in', bg: 'bg-green-600'},
-        intendencia: {text: 'Intendencia', bg: 'bg-emerald-600'},
         superadmin: {text: 'Superadmin', bg: 'bg-purple-600'},
         operator: {text: 'Operador', bg: 'bg-blue-600'},
         coordinator: {text: 'Coordinador', bg: 'bg-amber-600'},
@@ -83,14 +82,14 @@ async function loadEvents() {
             const st = statusMap[e.status] || e.status;
             const sc = statusCls[e.status] || '';
             const btns = [];
-            // Intendencia quedó fusionada en Check-in (que incluye gestión de
-            // indumentaria). Cualquier rol de staff accede por el mismo botón.
-            if (['checkin', 'intendencia', 'superadmin'].includes(e.staff_role)) {
+            // El rol 'intendencia' fue eliminado (fusión histórica en Check-in,
+            // que incluye gestión de indumentaria). Cualquier rol de staff accede por el mismo botón.
+            if (['checkin', 'superadmin'].includes(e.staff_role)) {
                 btns.push(`<a href="/admin/events/${e.id}/checkin" class="inline-block bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700">✅ Check-in e Indumentaria</a>`);
             }
-            // [ROL CHECKIN] Nómina: checkin/intendencia pueden listar y
+            // [ROL CHECKIN] Nómina: checkin puede listar y
             // firmar; pagos y facturas siguen siendo de admin/superadmin.
-            if (['checkin', 'intendencia', 'superadmin'].includes(e.staff_role) || u.user_type === 'admin') {
+            if (['checkin', 'superadmin'].includes(e.staff_role) || u.user_type === 'admin') {
                 btns.push(`<a href="/admin/events/${e.id}/payroll" class="inline-block bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700">📋 Nómina</a>`);
             }
             // Incidencias y vetos: superadmin o coordinador (con cupo en el evento).

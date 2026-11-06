@@ -401,10 +401,10 @@ function _updateQaButtons() {
     let ut = '';
     try { ut = (JSON.parse(localStorage.getItem('user') || '{}').user_type || ''); } catch (_) {}
     // intendencia quedó fusionada en check-in
-    const staff = staffRole === 'intendencia' ? 'checkin' : (staffRole || '');
+    const staff = staffRole || '';
     const isCheckinStaff = staff === 'checkin';
-    const canQuickAdd = ['superadmin', 'admin', 'checkin', 'intendencia'].includes(ut) || isCheckinStaff;
-    const canIncidencias = ['superadmin', 'admin', 'checkin', 'intendencia'].includes(ut) || isCheckinStaff;
+    const canQuickAdd = ['superadmin', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
+    const canIncidencias = ['superadmin', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
     const row = document.getElementById('qa-actions-row');
     if (!row) return;
     if (!canQuickAdd && !canIncidencias) { row.classList.add('hidden'); return; }

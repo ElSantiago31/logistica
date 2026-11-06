@@ -23,23 +23,25 @@ from app.models.users import User
 SUPERADMIN = "superadmin"
 ADMIN = "admin"
 CHECKIN = "checkin"
-INTENDENCIA = "intendencia"
 OPERATOR = "operator"
 WEB_ADMIN = "web_admin"
 GERENCIA = "gerencia"  # Solo lectura: vista 360 de eventos (dueños de la empresa)
 
-ALL_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, INTENDENCIA, OPERATOR, WEB_ADMIN, GERENCIA})
+# NOTA: el rol 'intendencia' fue eliminado (fusión histórica en 'checkin',
+# migración rm_intendencia_qr). Ya no es seleccionable ni creable.
+
+ALL_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, OPERATOR, WEB_ADMIN, GERENCIA})
 
 # Management = users who run the back-office (dashboard, events, operators).
 # GERENCIA NO está aquí: es solo-lectura y no puede modificar nada.
 MANAGEMENT_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN})
 
 # All staff (non-operator) accounts that may appear in admin views.
-ALL_STAFF: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, INTENDENCIA, WEB_ADMIN, GERENCIA})
+ALL_STAFF: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
 
 # Roles allowed to be CREATED from /admin/superadmin (depending on caller).
-CREATABLE_BY_ADMIN: frozenset[str] = frozenset({CHECKIN, INTENDENCIA})
-CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, INTENDENCIA, WEB_ADMIN, GERENCIA})
+CREATABLE_BY_ADMIN: frozenset[str] = frozenset({CHECKIN})
+CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
 
 
 # ------------------------------------------------------------------
