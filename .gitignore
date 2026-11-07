@@ -85,3 +85,8 @@ docs/~*
 # manual publico generado localmente (no versionar)
 scripts/generar_manual_publico.py
 docs/MANUAL_ADMINISTRACION_PAGINA_WEB_PUBLICA.docx
+
+# Herramientas IA / artefactos locales
+.claude/
+graphify-out/
+CLAUDE.md
