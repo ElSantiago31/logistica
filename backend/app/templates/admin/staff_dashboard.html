@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mis Eventos - Staff</title>
     <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
-<!-- Interceptor global de fetch + refresh automÃ¡tico de token -->
+<!-- Interceptor global de fetch + refresh automático de token -->
     <script src="/static/js/auth{{ js_suffix }}.js?v=20260811"></script>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -15,7 +15,7 @@
     <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
         <div class="flex items-center gap-3">
             <img src="/static/frontend/logo.jpeg" alt="A&C" class="h-9 w-9 rounded-full object-cover border-2" style="border-color:#cf9b62;">
-            <span class="font-bold text-sm" style="color:#fff2e4;">A&C LogÃ­stica</span>
+            <span class="font-bold text-sm" style="color:#fff2e4;">A&C Logística</span>
             <span id="roleBadge" class="text-xs px-2 py-0.5 rounded-full font-semibold"></span>
         </div>
         <div class="flex items-center gap-3">
@@ -26,8 +26,8 @@
 </nav>
 
 <div class="max-w-4xl mx-auto px-4 py-6">
-    <h1 class="text-xl font-bold text-gray-800 mb-1">ðŸ“… Mis Eventos Asignados</h1>
-    <p class="text-sm text-gray-500 mb-6">Solo puedes ver los eventos donde el coordinador te asignÃ³.</p>
+    <h1 class="text-xl font-bold text-gray-800 mb-1">📅 Mis Eventos Asignados</h1>
+    <p class="text-sm text-gray-500 mb-6">Solo puedes ver los eventos donde el coordinador te asignó.</p>
     <div id="eventsList" class="space-y-3">
         <div class="text-center text-gray-400 py-8">Cargando eventos...</div>
     </div>
@@ -37,8 +37,8 @@
 (function(){
     const t = localStorage.getItem('access_token');
     const u = JSON.parse(localStorage.getItem('user') || '{}');
-    // Operadores asignados como checkin tambiÃ©n pueden acceder.
-    // Coordinadores con cupos tambiÃ©n usan esta vista (reportar novedades/vetos).
+    // Operadores asignados como checkin también pueden acceder.
+    // Coordinadores con cupos también usan esta vista (reportar novedades/vetos).
     if (!t || !['checkin', 'superadmin', 'owner', 'admin', 'operator'].includes(u.user_type)) {
         location.href = '/admin/login';
         return;
@@ -62,8 +62,8 @@ function authH() { return {'Authorization': 'Bearer ' + localStorage.getItem('ac
 
 async function loadEvents() {
     const container = document.getElementById('eventsList');
-    // user_type se necesita para mostrar/ocultar el botÃ³n de Incidencias
-    // (solo superadmin). Se lee aquÃ­ para no depender del scope de la IIFE.
+    // user_type se necesita para mostrar/ocultar el botón de Incidencias
+    // (solo superadmin). Se lee aquí para no depender del scope de la IIFE.
     const u = JSON.parse(localStorage.getItem('user') || '{}');
     try {
         const res = await fetch('/api/events/my-events/staff', {headers: authH()});
@@ -73,7 +73,7 @@ async function loadEvents() {
         }
         const events = await res.json();
         if (!events.length) {
-            container.innerHTML = '<div class="bg-white rounded-lg shadow p-8 text-center text-gray-400"><p class="text-lg">ðŸ“­ No tienes eventos asignados todavÃ­a.</p><p class="text-sm mt-2">Contacta al coordinador para que te asigne a un evento.</p></div>';
+            container.innerHTML = '<div class="bg-white rounded-lg shadow p-8 text-center text-gray-400"><p class="text-lg">📭 No tienes eventos asignados todavía.</p><p class="text-sm mt-2">Contacta al coordinador para que te asigne a un evento.</p></div>';
             return;
         }
         container.innerHTML = events.map(e => {
@@ -83,25 +83,25 @@ async function loadEvents() {
             const st = statusMap[e.status] || e.status;
             const sc = statusCls[e.status] || '';
             const btns = [];
-            // El rol 'intendencia' fue eliminado (fusiÃ³n histÃ³rica en Check-in,
-            // que incluye gestiÃ³n de indumentaria). Cualquier rol de staff accede por el mismo botÃ³n.
+            // El rol 'intendencia' fue eliminado (fusión histórica en Check-in,
+            // que incluye gestión de indumentaria). Cualquier rol de staff accede por el mismo botón.
             if (['checkin', 'superadmin'].includes(e.staff_role)) {
-                btns.push(`<a href="/admin/events/${e.id}/checkin" class="inline-block bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700">âœ… Check-in e Indumentaria</a>`);
+                btns.push(`<a href="/admin/events/${e.id}/checkin" class="inline-block bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700">✅ Check-in e Indumentaria</a>`);
             }
-            // [ROL CHECKIN] NÃ³mina: checkin puede listar y
+            // [ROL CHECKIN] Nómina: checkin puede listar y
             // firmar; pagos y facturas siguen siendo de admin/superadmin.
             if (['checkin', 'superadmin'].includes(e.staff_role) || u.user_type === 'admin') {
-                btns.push(`<a href="/admin/events/${e.id}/payroll" class="inline-block bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700">ðŸ“‹ NÃ³mina</a>`);
+                btns.push(`<a href="/admin/events/${e.id}/payroll" class="inline-block bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700">📋 Nómina</a>`);
             }
             // Incidencias y vetos: superadmin o coordinador (con cupo en el evento).
             if (u.user_type === 'superadmin' || u.user_type === 'owner' || u.user_type === 'admin') {
-                btns.push(`<a href="/admin/events/${e.id}/incidencias" class="inline-block bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-700">âš ï¸ Incidencias</a>`);
+                btns.push(`<a href="/admin/events/${e.id}/incidencias" class="inline-block bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-700">⚠️ Incidencias</a>`);
             }
             return `<div class="bg-white rounded-lg shadow p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h3 class="font-semibold text-gray-800">${e.name}</h3>
-                    <p class="text-sm text-gray-500">ðŸ“ ${e.location}</p>
-                    <p class="text-xs text-gray-400">ðŸ•’ ${dt}</p>
+                    <p class="text-sm text-gray-500">📍 ${e.location}</p>
+                    <p class="text-xs text-gray-400">🕒 ${dt}</p>
                 </div>
                 <div class="flex flex-col items-start sm:items-end gap-2">
                     <span class="text-xs px-2 py-1 rounded-full font-semibold ${sc}">${st}</span>
@@ -110,7 +110,7 @@ async function loadEvents() {
             </div>`;
         }).join('');
     } catch (e) {
-        container.innerHTML = '<p class="text-center text-red-500 py-8">Error de conexiÃ³n</p>';
+        container.innerHTML = '<p class="text-center text-red-500 py-8">Error de conexión</p>';
     }
 }
 </script>

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 
 <head>
@@ -10,12 +10,12 @@
     <link rel="manifest" href="/static/frontend/manifest.json">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
-    <title>{% block title %}A&C LogÃ­stica y ProducciÃ³n de Eventos | BogotÃ¡{% endblock %}</title>
+    <title>{% block title %}A&C Logística y Producción de Eventos | Bogotá{% endblock %}</title>
 
-    <!-- Tailwind CSS (compilado en build time, purge automÃ¡tico, ~15-30 KB) -->
+    <!-- Tailwind CSS (compilado en build time, purge automático, ~15-30 KB) -->
     <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 
-    <!-- Auth interceptor: parchea window.fetch para refresh automÃ¡tico de token.
+    <!-- Auth interceptor: parchea window.fetch para refresh automático de token.
          Debe cargarse PRIMERO, antes que cualquier script que use fetch. -->
     <script src="/static/js/auth{{ js_suffix }}.js?v=20260811"></script>
 
@@ -23,7 +23,7 @@
     <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
 
     {% if ga_id %}
-    <!-- Google Analytics 4 (se activa solo si GA_MEASUREMENT_ID estÃ¡ configurado en .env) -->
+    <!-- Google Analytics 4 (se activa solo si GA_MEASUREMENT_ID está configurado en .env) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id={{ ga_id }}"></script>
     <script>
         window.GA_ID = "{{ ga_id }}";
@@ -76,7 +76,7 @@
         <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
             <div class="flex justify-between h-14 sm:h-16">
                 <div class="flex items-center space-x-2 sm:space-x-3">
-                    <img src="/static/frontend/logo.jpeg" alt="A&C LogÃ­stica"
+                    <img src="/static/frontend/logo.jpeg" alt="A&C Logística"
                         class="h-9 w-9 sm:h-11 sm:w-11 rounded-full object-cover border-2 flex-shrink-0"
                         style="border-color:#cf9b62;">
                     <div class="leading-tight">
@@ -95,12 +95,12 @@
                     <a href="/enrolamiento/perfil" id="nav-profile-d"
                         class="hidden hover:text-primary-300 transition text-sm" style="color: #f8d9b6;">Mi Perfil</a>
                     <a href="/coordinador" id="nav-events-d" class="hidden hover:text-primary-300 transition text-sm"
-                        style="color: #f8d9b6;">ðŸ“… Eventos</a>
+                        style="color: #f8d9b6;">📅 Eventos</a>
                     <a href="/admin" id="nav-panel-d" class="hidden hover:text-primary-300 transition text-sm"
                         style="color: #f8d9b6;">Panel</a>
                     <button onclick="navLogout()" id="nav-logout-d"
                         class="hidden px-3 py-1 rounded-lg font-semibold transition hover:opacity-90 cursor-pointer text-sm"
-                        style="background:#cf9b62; color:#1a1a1a;">Cerrar SesiÃ³n</button>
+                        style="background:#cf9b62; color:#1a1a1a;">Cerrar Sesión</button>
                 </div>
                 <!-- Mobile hamburger -->
                 <div class="flex items-center sm:hidden">
@@ -126,13 +126,13 @@
                     style="color: #f8d9b6;">Mi Perfil</a>
                 <a href="/coordinador" id="nav-events-m"
                     class="hidden block px-3 py-2 rounded-lg text-sm hover:bg-white/10 transition"
-                    style="color: #f8d9b6;">ðŸ“… Eventos</a>
+                    style="color: #f8d9b6;">📅 Eventos</a>
                 <a href="/admin" id="nav-panel-m"
                     class="hidden block px-3 py-2 rounded-lg text-sm hover:bg-white/10 transition"
                     style="color: #f8d9b6;">Panel</a>
                 <button onclick="navLogout()" id="nav-logout-m"
                     class="hidden w-full text-left px-3 py-2 rounded-lg font-semibold text-sm cursor-pointer"
-                    style="background:#cf9b62; color:#1a1a1a;">Cerrar SesiÃ³n</button>
+                    style="background:#cf9b62; color:#1a1a1a;">Cerrar Sesión</button>
             </div>
         </div>
     </nav>
@@ -149,7 +149,7 @@
     <!-- Footer -->
     {% block footer %}
     <footer class="text-center py-3 mt-8" style="background:#5d4224; color:#f8d9b6;">
-        <p class="text-sm">&copy; 2026 A&C LOGISTICA & PRODUCCION DE EVENTOS LTDA | ðŸ“ž +57 601 6438375</p>
+        <p class="text-sm">&copy; 2026 A&C LOGISTICA & PRODUCCION DE EVENTOS LTDA | 📞 +57 601 6438375</p>
     </footer>
     {% endblock %}
 
@@ -179,7 +179,7 @@
                         if (panel) panel.classList.remove('hidden');
                     }
                     if (logout) logout.classList.remove('hidden');
-                    // Mostrar "Eventos" si el usuario es coordinador en algÃºn evento
+                    // Mostrar "Eventos" si el usuario es coordinador en algún evento
                     if (token) {
                         fetch('/api/coordinator/my-events', {
                             headers: { 'Authorization': 'Bearer ' + token }

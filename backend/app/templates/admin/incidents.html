@@ -1,10 +1,10 @@
-﻿{% set active_page = 'events' %}
+{% set active_page = 'events' %}
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Incidencias y Vetos Â· A&C LogÃ­stica</title>
+    <title>Incidencias y Vetos · A&C Logística</title>
     <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <link rel="icon" href="/static/frontend/logo.jpeg" type="image/jpeg">
@@ -27,7 +27,7 @@
         [data-theme="dark"] .badge-llamado { background:rgba(249,115,22,0.15); color:#fb923c; }
         [data-theme="dark"] .badge-observacion { background:rgba(55,65,81,0.2); color:#9ca3af; }
         [data-theme="dark"] .badge-otro { background:rgba(55,65,81,0.2); color:#9ca3af; }
-        /* DescripciÃ³n de novedades: colapsada a 2 lÃ­neas, expandible */
+        /* Descripción de novedades: colapsada a 2 líneas, expandible */
         .desc-clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; word-break:break-word; }
         /* Rompe palabras/cadenas largas sin espacios: evita que la columna se expanda a la derecha */
         .wrap-anywhere { overflow-wrap:anywhere; word-break:break-word; }
@@ -40,13 +40,13 @@
         <!-- Header -->
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-3">
             <div>
-                <h1 class="text-2xl sm:text-3xl font-bold text-gray-800">âš ï¸ Incidencias y Vetos</h1>
-                <p id="context-subtitle" class="text-sm text-gray-500 mt-1">Registro de novedades operativas y gestiÃ³n de vetos</p>
+                <h1 class="text-2xl sm:text-3xl font-bold text-gray-800">⚠️ Incidencias y Vetos</h1>
+                <p id="context-subtitle" class="text-sm text-gray-500 mt-1">Registro de novedades operativas y gestión de vetos</p>
             </div>
             <div class="flex gap-2">
-                <a id="btn-back-events" href="/admin/events/" class="px-4 py-2 rounded-lg text-sm font-semibold text-gray-700 bg-white border border-gray-300 shadow-sm hover:bg-gray-50 inline-flex items-center">â† Eventos</a>
+                <a id="btn-back-events" href="/admin/events/" class="px-4 py-2 rounded-lg text-sm font-semibold text-gray-700 bg-white border border-gray-300 shadow-sm hover:bg-gray-50 inline-flex items-center">← Eventos</a>
                 <button onclick="openIncidentModal()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white shadow" style="background:#5d4224;">+ Nueva Novedad</button>
-                <button onclick="openBanModal()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white shadow bg-red-600 hover:bg-red-700">ðŸš« Vetar Operador</button>
+                <button onclick="openBanModal()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white shadow bg-red-600 hover:bg-red-700">🚫 Vetar Operador</button>
             </div>
         </div>
 
@@ -75,15 +75,15 @@
                             <option value="llegada_tarde">Llegada tarde</option>
                             <option value="salida_anticipada">Salida anticipada</option>
                             <option value="incumplimiento">Incumplimiento</option>
-                            <option value="llamado_atencion">Llamado de atenciÃ³n</option>
-                            <option value="observacion">ObservaciÃ³n</option>
+                            <option value="llamado_atencion">Llamado de atención</option>
+                            <option value="observacion">Observación</option>
                             <option value="otro">Otro</option>
                             <option value="veto">Veto</option>
                         </select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Buscar operador</label>
-                        <input id="filter-operator" type="text" placeholder="Nombre o cÃ©dula..." oninput="debouncedLoad()" class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
+                        <input id="filter-operator" type="text" placeholder="Nombre o cédula..." oninput="debouncedLoad()" class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
                     </div>
                     <div class="flex items-end">
                         <button onclick="clearFilters()" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">Limpiar</button>
@@ -101,8 +101,8 @@
                                 <th id="th-event" class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Evento</th>
                                 <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Operador</th>
                                 <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Tipo</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">DescripciÃ³n</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">RegistrÃ³</th>
+                                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Descripción</th>
+                                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Registró</th>
                                 <th id="th-actions-inc" class="text-right px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Acciones</th>
                             </tr>
                         </thead>
@@ -120,15 +120,15 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
                 <div class="bg-white rounded-lg shadow p-4">
                     <p class="text-sm text-gray-500">Vetos activos</p>
-                    <p id="stat-active" class="text-2xl font-bold text-red-600">â€”</p>
+                    <p id="stat-active" class="text-2xl font-bold text-red-600">—</p>
                 </div>
                 <div class="bg-white rounded-lg shadow p-4">
-                    <p class="text-sm text-gray-500">HistÃ³ricos totales</p>
-                    <p id="stat-total" class="text-2xl font-bold text-gray-700">â€”</p>
+                    <p class="text-sm text-gray-500">Históricos totales</p>
+                    <p id="stat-total" class="text-2xl font-bold text-gray-700">—</p>
                 </div>
                 <div class="bg-white rounded-lg shadow p-4">
                     <p class="text-sm text-gray-500">Reactivados</p>
-                    <p id="stat-reactivated" class="text-2xl font-bold text-green-600">â€”</p>
+                    <p id="stat-reactivated" class="text-2xl font-bold text-green-600">—</p>
                 </div>
             </div>
 
@@ -170,7 +170,7 @@
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg">
             <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
                 <h3 class="text-lg font-bold text-gray-800">Registrar Novedad</h3>
-                <button onclick="closeModal('modal-incident')" class="text-gray-400 hover:text-gray-600">âœ•</button>
+                <button onclick="closeModal('modal-incident')" class="text-gray-400 hover:text-gray-600">✕</button>
             </div>
             <form id="form-incident" onsubmit="submitIncident(event)" class="p-6 space-y-4">
                 <div id="inc-event-wrap">
@@ -178,10 +178,10 @@
                     <select id="inc-event" required class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"></select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1">Operador * <span class="text-xs font-normal text-gray-400">(cÃ©dula primero, luego nombre)</span></label>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Operador * <span class="text-xs font-normal text-gray-400">(cédula primero, luego nombre)</span></label>
                     <input type="hidden" id="inc-operator" value="">
                     <div id="inc-operator-picker" class="relative">
-                        <input id="inc-operator-search" type="text" autocomplete="off" placeholder="Escriba la cÃ©dula o el nombre para buscar..."
+                        <input id="inc-operator-search" type="text" autocomplete="off" placeholder="Escriba la cédula o el nombre para buscar..."
                             oninput="filterOperators('inc')" onfocus="showOperatorDropdown('inc')"
                             class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
                         <div id="inc-operator-dropdown" class="hidden absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto z-20"></div>
@@ -194,13 +194,13 @@
                         <option value="llegada_tarde">Llegada tarde</option>
                         <option value="salida_anticipada">Salida anticipada</option>
                         <option value="incumplimiento">Incumplimiento</option>
-                        <option value="llamado_atencion">Llamado de atenciÃ³n</option>
-                        <option value="observacion">ObservaciÃ³n</option>
+                        <option value="llamado_atencion">Llamado de atención</option>
+                        <option value="observacion">Observación</option>
                         <option value="otro">Otro</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1">DescripciÃ³n *</label>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Descripción *</label>
                     <textarea id="inc-description" required minlength="3" maxlength="2000" rows="3"
                         placeholder="Describa la novedad..."
                         class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"></textarea>
@@ -217,18 +217,18 @@
     <div id="modal-ban" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop p-4">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg">
             <div class="px-6 py-4 border-b border-red-200 flex justify-between items-center">
-                <h3 class="text-lg font-bold text-red-700">ðŸš« Vetar Operador</h3>
-                <button onclick="closeModal('modal-ban')" class="text-gray-400 hover:text-gray-600">âœ•</button>
+                <h3 class="text-lg font-bold text-red-700">🚫 Vetar Operador</h3>
+                <button onclick="closeModal('modal-ban')" class="text-gray-400 hover:text-gray-600">✕</button>
             </div>
             <form id="form-ban" onsubmit="submitBan(event)" class="p-6 space-y-4">
                 <div class="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">
-                    âš ï¸ El operador vetado <strong>no podrÃ¡ iniciar sesiÃ³n</strong> hasta que sea reactivado.
+                    ⚠️ El operador vetado <strong>no podrá iniciar sesión</strong> hasta que sea reactivado.
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1">Operador * <span class="text-xs font-normal text-gray-400">(cÃ©dula primero, luego nombre)</span></label>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Operador * <span class="text-xs font-normal text-gray-400">(cédula primero, luego nombre)</span></label>
                     <input type="hidden" id="ban-operator" value="">
                     <div id="ban-operator-picker" class="relative">
-                        <input id="ban-operator-search" type="text" autocomplete="off" placeholder="Escriba la cÃ©dula o el nombre para buscar..."
+                        <input id="ban-operator-search" type="text" autocomplete="off" placeholder="Escriba la cédula o el nombre para buscar..."
                             oninput="filterOperators('ban')" onfocus="showOperatorDropdown('ban')"
                             class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2">
                         <div id="ban-operator-dropdown" class="hidden absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-60 overflow-y-auto z-20"></div>
@@ -265,12 +265,12 @@
 // Estado global
 // ============================================================================
 // EVENT_ID inyectado por el servidor (ruta /admin/events/{event_id}/incidencias).
-// Si estÃ¡ vacÃ­o, se accediÃ³ por la ruta legacy sin evento asociado.
+// Si está vacío, se accedió por la ruta legacy sin evento asociado.
 const EVENT_ID = '{{ event_id | default("", true) }}';
 
 // Management (superadmin/admin) ve las acciones destructivas (Eliminar novedad,
 // Reactivar veto). El staff de puerta (checkin/intendencia y operadores con
-// asignaciÃ³n staff) solo consulta y registra â€” el backend lo aplica igual.
+// asignación staff) solo consulta y registra — el backend lo aplica igual.
 let IS_MANAGEMENT = false;
 try {
     const _u = JSON.parse(localStorage.getItem('user') || '{}');
@@ -286,7 +286,7 @@ let debounceTimer = null;
 const TYPE_LABELS = {
     doble_turno: 'Doble turno', llegada_tarde: 'Llegada tarde',
     salida_anticipada: 'Salida anticipada', incumplimiento: 'Incumplimiento',
-    llamado_atencion: 'Llamado atenciÃ³n', observacion: 'ObservaciÃ³n',
+    llamado_atencion: 'Llamado atención', observacion: 'Observación',
     otro: 'Otro', veto: 'Veto',
 };
 
@@ -294,13 +294,13 @@ const TYPE_LABELS = {
 // Init
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
-    // Guard de autenticaciÃ³n: redirige al login correcto segÃºn el tipo de usuario.
+    // Guard de autenticación: redirige al login correcto según el tipo de usuario.
     if (!Auth.getToken()) {
         Auth.redirectToLogin();
         return;
     }
     if (EVENT_ID) {
-        // Modo scoped por evento: el evento ya estÃ¡ implÃ­cito.
+        // Modo scoped por evento: el evento ya está implícito.
         // Ocultar selects de evento y mostrar el nombre del evento en el header.
         applyEventScopedUI();
         await loadEventName();
@@ -321,7 +321,7 @@ function applyEventScopedUI() {
     });
     // Quitar `required` de los selects ocultos para evitar el error
     // "An invalid form control with name='' is not focusable" al submit.
-    // En modo scoped el evento ya estÃ¡ implÃ­cito en EVENT_ID.
+    // En modo scoped el evento ya está implícito en EVENT_ID.
     ['inc-event'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
@@ -329,20 +329,20 @@ function applyEventScopedUI() {
             el.value = EVENT_ID;
         }
     });
-    // Ocultar tambiÃ©n la columna "Evento" de la tabla (es redundante).
+    // Ocultar también la columna "Evento" de la tabla (es redundante).
     const th = document.getElementById('th-event');
     if (th) th.classList.add('hidden');
 
-    // El staff de puerta (no management) entra desde el check-in: el botÃ³n
-    // "â† Eventos" apunta al panel de eventos (solo management), asÃ­ que lo
+    // El staff de puerta (no management) entra desde el check-in: el botón
+    // "← Eventos" apunta al panel de eventos (solo management), así que lo
     // devolvemos al check-in del evento actual.
     const backBtn = document.getElementById('btn-back-events');
     if (backBtn && !IS_MANAGEMENT) {
         backBtn.href = '/admin/events/' + EVENT_ID + '/checkin';
-        backBtn.textContent = 'â† Check-in';
+        backBtn.textContent = '← Check-in';
     }
 
-    // Sin permisos destructivos â†’ ocultar columnas "Acciones".
+    // Sin permisos destructivos → ocultar columnas "Acciones".
     if (!IS_MANAGEMENT) {
         ['th-actions-inc', 'th-actions-bans'].forEach(id => {
             const el = document.getElementById(id);
@@ -422,7 +422,7 @@ async function loadOperators() {
             const data = await apiFetch('/api/operators?limit=500');
             allOperators = data.items || data || [];
         }
-        // Ordenar por cÃ©dula (numÃ©rico cuando sea posible) para que el
+        // Ordenar por cédula (numérico cuando sea posible) para que el
         // buscador muestre las opciones en orden natural de documento.
         allOperators.sort((a, b) =>
             String(a.document_number || '').localeCompare(
@@ -433,11 +433,11 @@ async function loadOperators() {
 }
 
 // ============================================================================
-// Picker de operador con bÃºsqueda (modales novedad y veto)
+// Picker de operador con búsqueda (modales novedad y veto)
 // ============================================================================
 // El <select> nativo obligaba a scrollear entre cientos de operadores.
-// Este picker filtra allOperators por cÃ©dula O nombre mientras se escribe
-// y muestra las opciones como "CC â€” Nombre" (CC primero, como se pidiÃ³).
+// Este picker filtra allOperators por cédula O nombre mientras se escribe
+// y muestra las opciones como "CC — Nombre" (CC primero, como se pidió).
 // El id del operador elegido queda en el hidden input #inc-operator /
 // #ban-operator, que es lo que leen submitIncident()/submitBan().
 const operatorPick = { inc: null, ban: null };
@@ -447,7 +447,7 @@ function opFullName(op) {
 }
 
 function opOptionLabel(op) {
-    return (op.document_number || 's/d') + ' â€” ' + opFullName(op);
+    return (op.document_number || 's/d') + ' — ' + opFullName(op);
 }
 
 function renderOperatorOptions(scope, query) {
@@ -471,9 +471,9 @@ function renderOperatorOptions(scope, query) {
         '<button type="button" onclick="pickOperator(\'' + scope + '\', ' + op.id + ')"' +
         ' class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 border-b border-gray-100 last:border-0">' +
         '<span class="font-semibold text-gray-800">' + esc(op.document_number || 's/d') + '</span>' +
-        ' â€” ' + esc(opFullName(op)) + '</button>'
+        ' — ' + esc(opFullName(op)) + '</button>'
     ).join('') + (list.length > 100
-        ? '<div class="px-3 py-2 text-xs text-gray-400">Mostrando 100 de ' + list.length + ' â€” siga escribiendo para afinar</div>'
+        ? '<div class="px-3 py-2 text-xs text-gray-400">Mostrando 100 de ' + list.length + ' — siga escribiendo para afinar</div>'
         : '');
 }
 
@@ -483,7 +483,7 @@ function showOperatorDropdown(scope) {
 }
 
 function filterOperators(scope) {
-    // Escribir invalida la selecciÃ³n previa (vuelve a buscar).
+    // Escribir invalida la selección previa (vuelve a buscar).
     operatorPick[scope] = null;
     document.getElementById(scope + '-operator').value = '';
     showOperatorDropdown(scope);
@@ -564,10 +564,10 @@ function esc(s) {
 function toggleDesc(id, btn) {
     const el = document.getElementById(id);
     const expanded = !el.classList.toggle('desc-clamp');
-    btn.textContent = expanded ? 'Ver menos' : 'Ver mÃ¡s';
+    btn.textContent = expanded ? 'Ver menos' : 'Ver más';
 }
 
-// Muestra el botÃ³n "Ver mÃ¡s" solo cuando el texto desborda el clamp de 2 lÃ­neas.
+// Muestra el botón "Ver más" solo cuando el texto desborda el clamp de 2 líneas.
 function updateDescToggles() {
     document.querySelectorAll('.desc-clamp').forEach(el => {
         const btn = document.getElementById('btn-' + el.id.replace('desc-', ''));
@@ -587,8 +587,8 @@ function renderIncidents() {
         );
     }
 
-    // Columnas visibles: 7 base (fecha, evento, operador, tipo, descripciÃ³n,
-    // registrÃ³, acciones) menos las ocultas por scoped / permisos.
+    // Columnas visibles: 7 base (fecha, evento, operador, tipo, descripción,
+    // registró, acciones) menos las ocultas por scoped / permisos.
     const isScoped = !!EVENT_ID;
     const colspanInc = 7 - (isScoped ? 1 : 0) - (IS_MANAGEMENT ? 0 : 1);
     if (filtered.length === 0) {
@@ -600,21 +600,21 @@ function renderIncidents() {
         const date = new Date(i.created_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
         const badge = 'badge-' + i.incident_type;
         const label = TYPE_LABELS[i.incident_type] || i.incident_type;
-        const vetoIcon = i.is_veto ? 'ðŸš« ' : '';
-        const eventCell = isScoped ? '' : '<td class="px-4 py-3 text-sm text-gray-600">' + (i.event_name || 'â€”') + '</td>';
+        const vetoIcon = i.is_veto ? '🚫 ' : '';
+        const eventCell = isScoped ? '' : '<td class="px-4 py-3 text-sm text-gray-600">' + (i.event_name || '—') + '</td>';
         return '<tr class="hover:bg-gray-50">' +
             '<td class="px-4 py-3 text-sm text-gray-600">' + date + '</td>' +
             eventCell +
             '<td class="px-4 py-3 text-sm">' +
-                '<div class="font-medium text-gray-800">' + (i.operator_document || 'â€”') + '</div>' +
+                '<div class="font-medium text-gray-800">' + (i.operator_document || '—') + '</div>' +
                 '<div class="text-xs text-gray-500">' + (i.operator_name || '') + '</div>' +
             '</td>' +
             '<td class="px-4 py-3 text-sm"><span class="inline-block px-2 py-1 rounded text-xs font-semibold ' + badge + '">' + vetoIcon + label + '</span></td>' +
             '<td class="px-4 py-3 text-sm text-gray-600 align-top">' +
             '<div id="desc-' + i.id + '" class="desc-clamp wrap-anywhere whitespace-pre-wrap break-words max-w-sm">' + esc(i.description || '') + '</div>' +
-            '<button id="btn-' + i.id + '" onclick="toggleDesc(\'desc-' + i.id + '\', this)" class="hidden text-xs font-semibold mt-1 hover:underline" style="color:#8a6d4b;">Ver mÃ¡s</button>' +
+            '<button id="btn-' + i.id + '" onclick="toggleDesc(\'desc-' + i.id + '\', this)" class="hidden text-xs font-semibold mt-1 hover:underline" style="color:#8a6d4b;">Ver más</button>' +
         '</td>' +
-            '<td class="px-4 py-3 text-sm text-gray-500">' + (i.recorder_name || 'â€”') + '</td>' +
+            '<td class="px-4 py-3 text-sm text-gray-500">' + (i.recorder_name || '—') + '</td>' +
             (IS_MANAGEMENT ? (
                 '<td class="px-4 py-3 text-right">' +
                     '<button onclick="deleteIncident(\'' + i.id + '\')" class="text-red-500 hover:text-red-700 text-xs font-semibold">Eliminar</button>' +
@@ -637,17 +637,17 @@ function renderBans() {
         const date = new Date(b.created_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
         const isActive = b.is_active;
         const statusBadge = isActive
-            ? '<span class="inline-block px-2 py-1 rounded text-xs font-semibold bg-red-100 text-red-700">ðŸš« Activo</span>'
-            : '<span class="inline-block px-2 py-1 rounded text-xs font-semibold bg-green-100 text-green-700">âœ… Reactivado</span>';
+            ? '<span class="inline-block px-2 py-1 rounded text-xs font-semibold bg-red-100 text-red-700">🚫 Activo</span>'
+            : '<span class="inline-block px-2 py-1 rounded text-xs font-semibold bg-green-100 text-green-700">✅ Reactivado</span>';
         let extraInfo = '';
         if (!isActive && b.unbanned_at) {
             const unbanDate = new Date(b.unbanned_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
-            extraInfo = '<div class="text-xs text-gray-400 mt-1 max-w-xs wrap-anywhere">Reactivado: ' + unbanDate + (b.unban_reason ? ' â€” ' + b.unban_reason : '') + '</div>';
+            extraInfo = '<div class="text-xs text-gray-400 mt-1 max-w-xs wrap-anywhere">Reactivado: ' + unbanDate + (b.unban_reason ? ' — ' + b.unban_reason : '') + '</div>';
         }
         return '<tr class="hover:bg-gray-50">' +
             '<td class="px-4 py-3 text-sm text-gray-600">' + date + '</td>' +
             '<td class="px-4 py-3 text-sm">' +
-                '<div class="font-medium text-gray-800">' + (b.operator_document || 'â€”') + '</div>' +
+                '<div class="font-medium text-gray-800">' + (b.operator_document || '—') + '</div>' +
                 '<div class="text-xs text-gray-500">' + (b.operator_name || '') + '</div>' +
             '</td>' +
             '<td class="px-4 py-3 text-sm text-gray-600">' +
@@ -655,7 +655,7 @@ function renderBans() {
                 (b.observations ? '<div class="text-xs text-gray-400 mt-1 max-w-xs break-words wrap-anywhere">' + b.observations + '</div>' : '') +
             '</td>' +
             '<td class="px-4 py-3 text-sm">' + statusBadge + extraInfo + '</td>' +
-            '<td class="px-4 py-3 text-sm text-gray-500">' + (b.banner_name || 'â€”') + '</td>' +
+            '<td class="px-4 py-3 text-sm text-gray-500">' + (b.banner_name || '—') + '</td>' +
             (IS_MANAGEMENT ? (
                 '<td class="px-4 py-3 text-right">' +
                     (isActive ? '<button onclick="reactivateOperator(\'' + b.operator_id + '\')" class="text-green-600 hover:text-green-800 text-xs font-semibold">Reactivar</button>' : '') +
@@ -722,7 +722,7 @@ async function submitIncident(e) {
     e.preventDefault();
     const operatorId = document.getElementById('inc-operator').value;
     if (!operatorId) {
-        Swal.fire('Falta el operador', 'Busque por cÃ©dula o nombre y seleccione un operador de la lista', 'warning');
+        Swal.fire('Falta el operador', 'Busque por cédula o nombre y seleccione un operador de la lista', 'warning');
         return;
     }
     const payload = {
@@ -743,10 +743,10 @@ async function submitIncident(e) {
 
 async function deleteIncident(id) {
     const result = await Swal.fire({
-        title: 'Â¿Eliminar novedad?',
-        text: 'Esta acciÃ³n no se puede deshacer.',
+        title: '¿Eliminar novedad?',
+        text: 'Esta acción no se puede deshacer.',
         icon: 'warning', showCancelButton: true,
-        confirmButtonColor: '#d33', confirmButtonText: 'SÃ­, eliminar',
+        confirmButtonColor: '#d33', confirmButtonText: 'Sí, eliminar',
         cancelButtonText: 'Cancelar',
     });
     if (!result.isConfirmed) return;
@@ -761,7 +761,7 @@ async function submitBan(e) {
     e.preventDefault();
     const banOperatorId = document.getElementById('ban-operator').value;
     if (!banOperatorId) {
-        Swal.fire('Falta el operador', 'Busque por cÃ©dula o nombre y seleccione un operador de la lista', 'warning');
+        Swal.fire('Falta el operador', 'Busque por cédula o nombre y seleccione un operador de la lista', 'warning');
         return;
     }
     const payload = {
@@ -789,11 +789,11 @@ async function submitBan(e) {
 
 async function reactivateOperator(operatorId) {
     const result = await Swal.fire({
-        title: 'Â¿Reactivar operador?',
-        text: 'El operador podrÃ¡ volver a iniciar sesiÃ³n.',
+        title: '¿Reactivar operador?',
+        text: 'El operador podrá volver a iniciar sesión.',
         icon: 'question', showCancelButton: true,
-        confirmButtonText: 'SÃ­, reactivar', cancelButtonText: 'Cancelar',
-        input: 'text', inputPlaceholder: 'Motivo de reactivaciÃ³n (opcional)',
+        confirmButtonText: 'Sí, reactivar', cancelButtonText: 'Cancelar',
+        input: 'text', inputPlaceholder: 'Motivo de reactivación (opcional)',
     });
     if (!result.isConfirmed) return;
     try {

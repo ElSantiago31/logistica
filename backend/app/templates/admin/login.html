@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login Admin - LogÃ­stica</title>
+    <title>Login Admin - Logística</title>
     <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 <style>
         .toast { animation: slideIn 0.3s ease-out; }
@@ -40,25 +40,25 @@
         <div class="login-card">
             <!-- Logo -->
             <div class="text-center mb-8">
-                <img src="/static/frontend/logo.jpeg" alt="A&C LogÃ­stica" class="w-24 h-24 rounded-full object-cover mx-auto mb-3 shadow-lg border-4" style="border-color:#cf9b62;">
-                <h1 class="text-2xl font-bold">A&C LogÃ­stica & ProducciÃ³n de Eventos</h1>
-                <p class="mt-1 text-sm">Panel de AdministraciÃ³n</p>
+                <img src="/static/frontend/logo.jpeg" alt="A&C Logística" class="w-24 h-24 rounded-full object-cover mx-auto mb-3 shadow-lg border-4" style="border-color:#cf9b62;">
+                <h1 class="text-2xl font-bold">A&C Logística & Producción de Eventos</h1>
+                <p class="mt-1 text-sm">Panel de Administración</p>
             </div>
 
             <!-- Login Form -->
             <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-5">
                 <div>
-                    <label class="block text-sm font-medium mb-1">NÃºmero de Documento</label>
+                    <label class="block text-sm font-medium mb-1">Número de Documento</label>
                     <input type="text" id="document_number" required
                         class="w-full px-4 py-3"
                         placeholder="Ej: 1234567890">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium mb-1">ContraseÃ±a</label>
+                    <label class="block text-sm font-medium mb-1">Contraseña</label>
                     <div class="relative">
                         <input type="password" id="password" required
                             class="w-full px-4 py-3 pr-12"
-                            placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢">
+                            placeholder="••••••••">
                         <button type="button" onclick="togglePassword()" class="absolute right-3 top-1/2 -translate-y-1/2 p-1" style="color:#cf9b62;">
                             <svg id="eyeIcon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                             <svg id="eyeOffIcon" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
@@ -67,7 +67,7 @@
                 </div>
                 <button type="submit" id="submitBtn"
                     class="w-full py-3 rounded-lg font-semibold transition duration-200 flex items-center justify-center hover:opacity-90" style="background:#cf9b62; color:#1a1a1a;">
-                    <span id="btnText">Iniciar SesiÃ³n</span>
+                    <span id="btnText">Iniciar Sesión</span>
                     <svg id="btnSpinner" class="hidden animate-spin h-5 w-5 ml-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -82,9 +82,9 @@
                     Ir al inicio
                 </a>
                 <br>
-                <a href="/enrolamiento/forgot-password" class="text-sm font-medium">Â¿Olvidaste tu contraseÃ±a?</a>
-                <p class="text-sm" style="color:#785631">Â¿Eres operador?</p>
-                <a href="/enrolamiento" class="text-sm font-medium">RegÃ­strate aquÃ­</a>
+                <a href="/enrolamiento/forgot-password" class="text-sm font-medium">¿Olvidaste tu contraseña?</a>
+                <p class="text-sm" style="color:#785631">¿Eres operador?</p>
+                <a href="/enrolamiento" class="text-sm font-medium">Regístrate aquí</a>
             </div>
         </div>
     </div>
@@ -159,7 +159,7 @@
                     localStorage.setItem('access_token', data.access_token);
                     localStorage.setItem('refresh_token', data.refresh_token);
                     localStorage.setItem('user', JSON.stringify(data.user));
-                    showToast('Â¡Bienvenido!', 'success');
+                    showToast('¡Bienvenido!', 'success');
                     // Redirect based on user role
                     const userType = data.user.user_type;
                     let redirectUrl = '/admin';
@@ -174,13 +174,13 @@
                     }
                     setTimeout(() => { window.location.href = redirectUrl; }, 500);
                 } else {
-                    showToast(data.detail || 'Error al iniciar sesiÃ³n', 'error');
+                    showToast(data.detail || 'Error al iniciar sesión', 'error');
                 }
             } catch (err) {
-                showToast('Error de conexiÃ³n', 'error');
+                showToast('Error de conexión', 'error');
             } finally {
                 btn.disabled = false;
-                btnText.textContent = 'Iniciar SesiÃ³n';
+                btnText.textContent = 'Iniciar Sesión';
                 spinner.classList.add('hidden');
             }
         }
