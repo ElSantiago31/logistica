@@ -56,13 +56,18 @@ from app.websockets.manager import manager as ws_manager
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/payroll", tags=["Payroll"])
 
-_PERMITTED = ("admin", "superadmin")
+_PERMITTED = ("admin", "superadmin", "owner")
 
 # [ROL CHECKIN] Acceso limitado a nómina: puede listar operadores,
 # firmar, sincronizar offline (solo firma), ver status en vivo,
 # descargar planilla y registrar devolución de uniformes. NO confirma
 # pagos ni genera facturas (eso queda para admin/superadmin).
-_PERMITTED_SIGN = ("admin", "superadmin", "checkin")
+_PERMITTED_SIGN = ("admin", "superadmin", "owner", "checkin")
+
+# [ROL CONSULTA] Solo lectura: VER la nómina del evento (listado payable,
+# status en vivo) y DESCARGAR/IMPRIMIR la planilla. Sin firmas, pagos,
+# facturas ni uniformes. (checkin ya tenía estos 3 desde el acceso limitado)
+_PERMITTED_VIEW = ("admin", "superadmin", "owner", "checkin", "consulta")
 
 
 def _to_uuid(val):
@@ -169,7 +174,7 @@ async def get_payable_operators(
     Estructura compatible con el buscador offline del frontend (mismo formato
     que /api/sync/events/{event_id}/offline-data).
     """
-    if user.user_type not in _PERMITTED_SIGN:
+    if user.user_type not in _PERMITTED_VIEW:
         raise HTTPException(403, "Sin permisos")
 
     event = await db.get(Event, event_id)
@@ -819,7 +824,7 @@ async def get_payroll_status(
     Retorna solo el estado de pago por asignación (payload pequeño), más
     presencia de dispositivos y pagos recientes.
     """
-    if user.user_type not in _PERMITTED_SIGN:
+    if user.user_type not in _PERMITTED_VIEW:
         raise HTTPException(403, "Sin permisos")
 
     # --- Registrar presencia ---
@@ -980,7 +985,7 @@ async def download_planilla_coordinador(
             f"{sorted(_PLANILLA_STAGES)}",
         )
 
-    if user.user_type not in _PERMITTED_SIGN:
+    if user.user_type not in _PERMITTED_VIEW:
         raise HTTPException(403, "Sin permisos")
 
     # --- Consultas a BD y construcción de datos ---

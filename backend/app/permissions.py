@@ -25,6 +25,7 @@ OWNER = "owner"  # Jerarquía superior: el ÚNICO que crea/degrada/elimina Super
 SUPERADMIN = "superadmin"
 ADMIN = "admin"
 CHECKIN = "checkin"
+CONSULTA = "consulta"  # Solo lectura: ver/imprimir nómina y consultar operadores. Sin escritura.
 OPERATOR = "operator"
 WEB_ADMIN = "web_admin"
 GERENCIA = "gerencia"  # Solo lectura: vista 360 de eventos (dueños de la empresa)
@@ -32,21 +33,21 @@ GERENCIA = "gerencia"  # Solo lectura: vista 360 de eventos (dueños de la empre
 # NOTA: el rol 'intendencia' fue eliminado (fusión histórica en 'checkin',
 # migración rm_intendencia_qr). Ya no es seleccionable ni creable.
 
-ALL_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, OPERATOR, WEB_ADMIN, GERENCIA})
+ALL_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, CONSULTA, OPERATOR, WEB_ADMIN, GERENCIA})
 
 # Management = users who run the back-office (dashboard, events, operators).
 # OWNER hereda todo lo de superadmin. GERENCIA NO está aquí: es solo-lectura.
 MANAGEMENT_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN})
 
 # All staff (non-operator) accounts that may appear in admin views.
-ALL_STAFF: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
+ALL_STAFF: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, CONSULTA, WEB_ADMIN, GERENCIA})
 
 # Roles allowed to be CREATED from /admin/superadmin (depending on caller).
 # El rol SuperAdmin solo lo crea el Owner (antes cualquier superadmin podía
 # minar más superadmins — escalada cerrada).
 CREATABLE_BY_ADMIN: frozenset[str] = frozenset({CHECKIN})
-CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
-CREATABLE_BY_OWNER: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
+CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({ADMIN, CHECKIN, CONSULTA, WEB_ADMIN, GERENCIA})
+CREATABLE_BY_OWNER: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, CONSULTA, WEB_ADMIN, GERENCIA})
 
 
 # ------------------------------------------------------------------
@@ -71,6 +72,11 @@ def is_admin(user: User | None) -> bool:
 
 def is_checkin(user: User | None) -> bool:
     return _roles(user) == CHECKIN
+
+
+def is_consulta(user: User | None) -> bool:
+    """Solo lectura: nómina (ver/imprimir) y operadores (consultar)."""
+    return _roles(user) == CONSULTA
 
 
 def is_operator(user: User | None) -> bool:
@@ -154,7 +160,8 @@ def can_checkin(user: User | None) -> bool:
 
 
 # Roles que pueden ver la vista 360 de monitoreo de eventos (solo lectura).
-MONITORING_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN, GERENCIA})
+# OWNER hereda todo lo de superadmin (fix: antes quedaba fuera).
+MONITORING_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, GERENCIA})
 
 
 def can_view_monitoring(user: User | None) -> bool:

@@ -47,7 +47,9 @@ async def list_events(
     user=Depends(get_current_user),
 ):
     """List events with optional status filter."""
-    if not permissions.can_view_monitoring(user):
+    # [ROL CONSULTA] puede listar eventos SOLO para navegar a la nómina
+    # (lectura). No se le abre el resto del módulo de monitoreo.
+    if not permissions.can_view_monitoring(user) and not permissions.is_consulta(user):
         raise HTTPException(403, "Sin permisos")
     items, total = await svc.list_events(db, status=status, limit=limit, offset=offset)
     return EventListResponse(items=items, total=total)

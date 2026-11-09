@@ -516,10 +516,13 @@ async def list_operators(
     education_level: Optional[str] = Query(None, description="Filtrar por nivel educativo minimo"),
     exclude_event_id: Optional[str] = Query(None, description="Excluir operadores ya asignados a este evento"),
     exclude_stage: Optional[str] = Query(None, description="Con exclude_event_id: excluir solo los de esta etapa (permite doble turno)"),
-    current_user: User = Depends(require_superadmin_or_admin),
+    current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
     """List all operators. Supports search, city filter, education level filter, and role filter."""
+    # [ROL CONSULTA] puede listar operadores (solo lectura).
+    if current_user.user_type not in ("superadmin", "owner", "admin", "consulta"):
+        raise HTTPException(status_code=403, detail="Sin permisos")
     operators, total = await get_operators(
         db, skip, limit, is_approved, is_active,
         search=search, experience_role_id=experience_role_id,
@@ -655,7 +658,9 @@ async def get_operator_details(
     db: AsyncSession = Depends(get_db)
 ):
     """Get details of a specific operator."""
-    is_admin = current_user.user_type in ("superadmin", "admin")
+    # [ROL CONSULTA] puede consultar el detalle de cualquier operador
+    # (solo lectura). OWNER hereda el acceso de admin (fix de jerarquía).
+    is_admin = current_user.user_type in ("superadmin", "owner", "admin", "consulta")
     if not is_admin and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
 
@@ -674,7 +679,8 @@ async def update_operator_profile(
     db: AsyncSession = Depends(get_db)
 ):
     """Update operator profile. Admins can update more fields than the operator themselves."""
-    is_admin = current_user.user_type in ("superadmin", "admin")
+    # OWNER hereda el acceso de admin (fix de jerarquía). CONSULTA NO puede.
+    is_admin = current_user.user_type in ("superadmin", "owner", "admin")
     if not is_admin and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
 
