@@ -384,7 +384,7 @@ function authHeaders() {
 // Auth guard
 (function() {
     const t = getToken(), u = JSON.parse(localStorage.getItem('user') || '{}');
-    if (!t || !['superadmin', 'admin', 'checkin', 'operator'].includes(u.user_type)) {
+    if (!t || !['superadmin', 'owner', 'admin', 'checkin', 'operator'].includes(u.user_type)) {
         location.href = '/admin/login';
         return;
     }
@@ -403,8 +403,8 @@ function _updateQaButtons() {
     // intendencia quedó fusionada en check-in
     const staff = staffRole || '';
     const isCheckinStaff = staff === 'checkin';
-    const canQuickAdd = ['superadmin', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
-    const canIncidencias = ['superadmin', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
+    const canQuickAdd = ['superadmin', 'owner', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
+    const canIncidencias = ['superadmin', 'owner', 'admin', 'checkin'].includes(ut) || isCheckinStaff;
     const row = document.getElementById('qa-actions-row');
     if (!row) return;
     if (!canQuickAdd && !canIncidencias) { row.classList.add('hidden'); return; }
@@ -472,7 +472,7 @@ function _canManageUniform() {
     }
     try {
         const u = JSON.parse(localStorage.getItem('user') || '{}');
-        return ['superadmin', 'admin', 'checkin'].includes(u.user_type);
+        return ['superadmin', 'owner', 'admin', 'checkin'].includes(u.user_type);
     } catch(_) { return false; }
 }
 

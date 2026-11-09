@@ -1439,7 +1439,7 @@
     return h;
   }
 
-  const ALLOWED = ['superadmin', 'admin', 'web_admin'];
+  const ALLOWED = ['superadmin', 'owner', 'admin', 'web_admin'];
 
   async function bootstrap() {
     // Validar sesión; si no es válido, redirigir al login admin.

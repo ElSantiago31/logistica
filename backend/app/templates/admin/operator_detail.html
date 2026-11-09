@@ -64,7 +64,7 @@
     <script>
     (function(){
         const t=localStorage.getItem('access_token'),u=JSON.parse(localStorage.getItem('user')||'{}');
-        if(!t||!['superadmin','admin'].includes(u.user_type)){window.location.href='/admin/login';return}
+        if(!t||!['superadmin','owner','admin'].includes(u.user_type)){window.location.href='/admin/login';return}
     })();
     const opId=window.location.pathname.split('/').pop();
     let allRoles=[];

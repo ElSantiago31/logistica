@@ -59,7 +59,7 @@
         (function () {
             const t = localStorage.getItem('access_token');
             const u = JSON.parse(localStorage.getItem('user') || '{}');
-            if (!t || !['gerencia', 'superadmin', 'admin'].includes(u.user_type)) {
+            if (!t || !['gerencia', 'superadmin', 'owner', 'admin'].includes(u.user_type)) {
                 location.href = '/admin/login';
             }
         })();

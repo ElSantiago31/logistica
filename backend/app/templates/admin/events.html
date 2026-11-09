@@ -78,7 +78,7 @@
     (function(){
         const t=localStorage.getItem('access_token');
         currentUser=JSON.parse(localStorage.getItem('user')||'{}');
-        if(!t||!['superadmin','admin'].includes(currentUser.user_type)){location.href='/admin/login';return}
+        if(!t||!['superadmin','owner','admin'].includes(currentUser.user_type)){location.href='/admin/login';return}
     })();
 
     let currentOffset = 0;

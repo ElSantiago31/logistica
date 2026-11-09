@@ -274,7 +274,7 @@ const EVENT_ID = '{{ event_id | default("", true) }}';
 let IS_MANAGEMENT = false;
 try {
     const _u = JSON.parse(localStorage.getItem('user') || '{}');
-    IS_MANAGEMENT = ['superadmin', 'admin'].includes(_u.user_type || '');
+    IS_MANAGEMENT = ['superadmin', 'owner', 'admin'].includes(_u.user_type || '');
 } catch (_) {}
 
 let allIncidents = [];
