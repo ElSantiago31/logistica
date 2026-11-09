@@ -57,10 +57,17 @@
         (function() {
             const token = localStorage.getItem('access_token');
             const user = JSON.parse(localStorage.getItem('user') || '{}');
-            if (!token || !['superadmin', 'owner', 'admin'].includes(user.user_type)) {
+            if (!token || !['superadmin', 'owner', 'admin', 'consulta'].includes(user.user_type)) {
                 window.location.href = '/admin/login'; return;
             }
         })();
+
+        // [ROL CONSULTA] solo lectura: sin pestaña Pendientes ni acciones destructivas
+        const IS_CONSULTA_ROLE = (JSON.parse(localStorage.getItem('user') || '{}').user_type || '') === 'consulta';
+        if (IS_CONSULTA_ROLE) {
+            const tp = document.getElementById('tabPending');
+            if (tp) tp.style.display = 'none';
+        }
 
         let currentPage = 0;
         const pageSize = 20;
@@ -184,7 +191,7 @@
                 const statusBadge = (op.is_active && !op.is_banned) ? '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">Activo</span>' : '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">Bloqueado</span>';
                 const banBadge = op.is_banned ? '<br><span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white">🚫 Vetado</span>' : '';
                 const docDisplay = (op.document_type||'')+' '+(op.document_number||'-');
-                html += '<tr id="row-'+op.id+'" class="hover:bg-gray-50 '+(op.is_active && !op.is_banned?'':'bg-red-50/50')+'"><td class="px-4 py-3">'+avatar+'</td><td class="px-4 py-3 text-sm font-medium text-gray-900">'+name.trim()+'</td><td class="px-4 py-3 text-sm text-gray-500">'+docDisplay+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.phone||'-')+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.city||'-')+'</td><td class="px-4 py-3 text-center">'+statusBadge+banBadge+rutBadge(op)+'</td><td class="px-4 py-3 text-center space-x-1"><button onclick="viewOp(\''+op.id+'\')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs transition">👁 Ver</button>'+(op.is_active && !op.is_banned ? '<button onclick="deleteOp(\''+op.id+'\',\''+name.trim().replace(/'/g,"\\'")+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs transition">🗑</button>' : '')+'</td></tr>';
+                html += '<tr id="row-'+op.id+'" class="hover:bg-gray-50 '+(op.is_active && !op.is_banned?'':'bg-red-50/50')+'"><td class="px-4 py-3">'+avatar+'</td><td class="px-4 py-3 text-sm font-medium text-gray-900">'+name.trim()+'</td><td class="px-4 py-3 text-sm text-gray-500">'+docDisplay+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.phone||'-')+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.city||'-')+'</td><td class="px-4 py-3 text-center">'+statusBadge+banBadge+rutBadge(op)+'</td><td class="px-4 py-3 text-center space-x-1"><button onclick="viewOp(\''+op.id+'\')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs transition">👁 Ver</button>'+(!IS_CONSULTA_ROLE && op.is_active && !op.is_banned ? '<button onclick="deleteOp(\''+op.id+'\',\''+name.trim().replace(/'/g,"\\'")+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs transition">🗑</button>' : '')+'</td></tr>';
             });
             html += '</tbody></table>';
             container.innerHTML = html;

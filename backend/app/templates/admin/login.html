@@ -103,6 +103,8 @@
                     window.location.href = '/staff';
                 } else if (user.user_type === 'gerencia') {
                     window.location.href = '/gerencia';
+                } else if (user.user_type === 'consulta') {
+                    window.location.href = '/admin/operators';
                 } else if (user.user_type === 'operator') {
                     window.location.href = '/enrolamiento/perfil';
                 }
@@ -169,6 +171,8 @@
                         redirectUrl = '/staff';
                     } else if (userType === 'gerencia') {
                         redirectUrl = '/gerencia';
+                    } else if (userType === 'consulta') {
+                        redirectUrl = '/admin/operators';
                     } else if (userType === 'operator') {
                         redirectUrl = '/enrolamiento/perfil';
                     }

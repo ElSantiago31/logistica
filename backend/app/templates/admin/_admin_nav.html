@@ -119,6 +119,10 @@
         var rl=document.getElementById('referralsLink');if(rl)rl.classList.remove('hidden');
         var rlm=document.getElementById('referralsLinkM');if(rlm)rlm.classList.remove('hidden');
     }
+    // [ROL CONSULTA] solo ve Eventos y Operadores (el dashboard no es suyo)
+    if(u.user_type==='consulta'){
+        document.querySelectorAll('a[data-nav="dashboard"]').forEach(function(a){a.style.display='none';});
+    }
     // Highlight active mobile menu item based on current URL
     var path=window.location.pathname;
     var map={'/admin':'dashboard','/admin/':'dashboard','/admin/operators':'operators','/admin/events':'events','/admin/superadmin':'superadmin','/admin/referrals':'referrals'};

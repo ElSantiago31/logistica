@@ -228,7 +228,7 @@
     <div class="flex items-center justify-between mb-6">
         <div>
             <div class="flex items-center gap-3 mb-1">
-                <a href="/admin/events/{{ event_id }}" class="btn btn-outline no-print">← Volver</a>
+                <a href="/admin/events/{{ event_id }}" id="payrollBackLink" class="btn btn-outline no-print">← Volver</a>
                 <h1 class="text-2xl font-bold" style="color:#5d4224;">Nómina del Evento</h1>
             </div>
             <p id="event-name" class="text-gray-500 text-sm ml-1">Cargando...</p>
@@ -709,6 +709,23 @@ try {
     IS_CHECKIN_ROLE = (JSON.parse(localStorage.getItem('user') || '{}').user_type || '') === 'checkin';
 } catch (_) {}
 
+// [ROL CONSULTA] Solo lectura: ve la nómina y la imprime/descarga.
+// Sin firmar, pagar, facturas, uniformes ni descargas administrativas.
+let IS_CONSULTA_ROLE = false;
+try {
+    IS_CONSULTA_ROLE = (JSON.parse(localStorage.getItem('user') || '{}').user_type || '') === 'consulta';
+} catch (_) {}
+
+function _applyConsultaRestrictions() {
+    if (!IS_CONSULTA_ROLE) return;
+    // Ocultar descargas administrativas (facturas/novedades)
+    document.querySelectorAll('button[onclick="downloadInvoicesBulk()"], button[onclick="downloadNovedadesExcel()"]')
+        .forEach(b => b.style.display = 'none');
+    // El detalle del evento no es accesible para consulta: volver al listado
+    const back = document.getElementById('payrollBackLink');
+    if (back) back.setAttribute('href', '/admin/events');
+}
+
 function _applyCheckinRestrictions() {
     if (!IS_CHECKIN_ROLE) return;
     // Ocultar stat "Total Nómina" (monto agregado) y reacomodar grid
@@ -999,7 +1016,12 @@ function renderTable(operators) {
             : '<span class="text-gray-300 text-xs">—</span>';
 
         let actions = '';
-        if (st === 'pending') {
+        if (IS_CONSULTA_ROLE) {
+            // [ROL CONSULTA] solo lectura: mostrar estado, nunca acciones
+            actions = st === 'paid'
+                ? `<div class="text-blue-600 text-xs font-bold mb-1">${op.invoice_number || ''}</div>`
+                : '<span class="text-xs text-gray-500 font-medium">Solo lectura</span>';
+        } else if (st === 'pending') {
             actions = `<button onclick="openSignatureModal('${op.assignment_id}')" class="btn btn-primary">✍️ Firmar</button>`;
         } else if (st === 'signed') {
             // [ROL CHECKIN] checkin firma pero no confirma pagos
@@ -1023,7 +1045,7 @@ function renderTable(operators) {
         const isReturned = op.uniform_returned_at !== null;
         const uniformClass = isReturned ? 'text-green-600 bg-green-50' : 'text-amber-600 bg-amber-50';
         const uniformLabel = isReturned ? '✅ Devuelto' : '⏳ Pendiente';
-        const uniformBtn = hasUniform && !isReturned ?
+        const uniformBtn = hasUniform && !isReturned && !IS_CONSULTA_ROLE ?
             `<button onclick="toggleUniformReturn('${op.assignment_id}')" class="px-2 py-1 text-xs border rounded bg-white hover:bg-gray-100 mt-1">📦 Entrega Intendencia</button>` : '';
 
         // [DOBLE TURNO] Etapa de la asignacion + marcador x2 turnos
@@ -1603,6 +1625,7 @@ document.addEventListener('DOMContentLoaded', () => {
     startPolling();
     _initRealtime();
     _applyCheckinRestrictions();
+    _applyConsultaRestrictions();
 });
 </script>
 <!-- ============================================================ -->

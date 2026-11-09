@@ -17,7 +17,7 @@
     <div class="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 sm:mb-6">
             <h1 class="text-xl sm:text-2xl font-bold text-gray-800">Gestión de Eventos</h1>
-            <a href="/admin/events/create" class="w-full sm:w-auto px-4 py-2 rounded-lg text-sm font-semibold text-white text-center" style="background:#785631">+ Nuevo Evento</a>
+            <a href="/admin/events/create" id="createEventBtn" class="w-full sm:w-auto px-4 py-2 rounded-lg text-sm font-semibold text-white text-center" style="background:#785631">+ Nuevo Evento</a>
         </div>
 
         <div class="bg-white rounded-xl shadow p-3 sm:p-4 mb-4 sm:mb-6 flex gap-3 flex-wrap">
@@ -78,12 +78,18 @@
     (function(){
         const t=localStorage.getItem('access_token');
         currentUser=JSON.parse(localStorage.getItem('user')||'{}');
-        if(!t||!['superadmin','owner','admin'].includes(currentUser.user_type)){location.href='/admin/login';return}
+        if(!t||!['superadmin','owner','admin','consulta'].includes(currentUser.user_type)){location.href='/admin/login';return}
     })();
 
     let currentOffset = 0;
     const LIMIT = 15;
     const IS_SUPERADMIN = ['superadmin','owner'].includes(currentUser.user_type);
+    // [ROL CONSULTA] solo navega a la nómina de cada evento (lectura)
+    const IS_CONSULTA_ROLE = currentUser.user_type === 'consulta';
+    if (IS_CONSULTA_ROLE) {
+        const c = document.getElementById('createEventBtn');
+        if (c) c.style.display = 'none';
+    }
     let pendingDelete = null; // {id, name}
     const STATUS_LABELS = {draft:'Borrador',published:'Publicado',in_progress:'En Progreso',completed:'Completado',cancelled:'Cancelado'};
     const STATUS_COLORS = {draft:'bg-gray-100 text-gray-800',published:'bg-blue-100 text-blue-800',in_progress:'bg-yellow-100 text-yellow-800',completed:'bg-green-100 text-green-800',cancelled:'bg-red-100 text-red-800'};
@@ -126,7 +132,9 @@
                 <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[e.status]||'bg-gray-100'}">${STATUS_LABELS[e.status]||e.status}</span></td>
                 <td class="px-4 py-3 text-sm">${e.total_confirmed}/${e.total_staff_needed}${overBadge}
                     <div class="w-16 bg-gray-200 rounded-full h-1.5 mt-1"><div class="${barColor} h-1.5 rounded-full" style="width:${barPct}%"></div></div></td>
-                <td class="px-4 py-3"><a href="/admin/events/${e.id}" class="text-blue-600 hover:underline text-sm">Ver detalle</a>
+                <td class="px-4 py-3">${IS_CONSULTA_ROLE
+                    ?`<a href="/admin/events/${e.id}/payroll" class="text-blue-600 hover:underline text-sm font-medium">Nómina</a>`
+                    :`<a href="/admin/events/${e.id}" class="text-blue-600 hover:underline text-sm">Ver detalle</a>`}
                     ${IS_SUPERADMIN?`<button onclick="openDeleteModal('${e.id}','${(e.name||'').replace(/'/g,"\\'")}')" class="ml-4 text-red-600 hover:underline text-sm font-medium">Eliminar</button>`:''}</td>
             </tr>`;
         }).join('');
@@ -146,7 +154,7 @@
             // Color ámbar cuando hay sobreprogramación (más personal que el cupo).
             const barColor = pct > 100 ? 'bg-amber-500' : 'bg-blue-600';
             const overBadge = pct > 100 ? ` <span class="text-amber-600 font-medium">(+${e.total_confirmed-e.total_staff_needed})</span>` : '';
-            return `<a href="/admin/events/${e.id}" class="block bg-white rounded-xl shadow p-4 hover:shadow-md transition">
+            return `<a href="${IS_CONSULTA_ROLE?`/admin/events/${e.id}/payroll`:`/admin/events/${e.id}`}" class="block bg-white rounded-xl shadow p-4 hover:shadow-md transition">
                 <div class="flex justify-between items-start mb-2">
                     <div>
                         <div class="font-semibold text-gray-900 text-sm">${e.name}</div>
