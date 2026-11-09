@@ -109,15 +109,15 @@
                 const canToggle=meOwner||(!isOtherSuperadmin&&!isOtherOwner);
                 const toggleBtn=canToggle
                     ?(a.is_active
-                        ?`<button onclick="deactivateAdmin('${a.id}')" title="Desactivar" class="bg-red-500 text-white px-3 py-1 rounded text-xs">🚫</button>`
-                        :`<button onclick="activateAdmin('${a.id}')" title="Reactivar" class="bg-green-500 text-white px-3 py-1 rounded text-xs">✅</button>`)
+                        ?`<button onclick="deactivateAdmin('${a.id}')" title="Desactivar" class="bg-red-500 text-white px-3 py-1 rounded text-xs">Desactivar</button>`
+                        :`<button onclick="activateAdmin('${a.id}')" title="Reactivar" class="bg-green-500 text-white px-3 py-1 rounded text-xs">Reactivar</button>`)
                     :'';
                 // Eliminar permanentemente: solo owner, nunca sobre owners ni sobre sí mismo.
                 const canDeletePerm=meOwner&&!isOwnerRow&&a.id!==me.id;
                 const deleteBtn=canDeletePerm
-                    ?`<button onclick="deleteAdminPermanent('${a.id}','${a.first_name} ${a.last_name}')" title="Eliminar permanentemente" class="bg-gray-800 text-white px-3 py-1 rounded text-xs">🗑️ Eliminar</button>`
+                    ?`<button onclick="deleteAdminPermanent('${a.id}','${a.first_name} ${a.last_name}')" title="Eliminar permanentemente" class="bg-gray-800 text-white px-3 py-1 rounded text-xs">Eliminar</button>`
                     :'';
-                h+=`<tr class="hover:bg-gray-50"><td class="px-4 py-3 text-sm font-medium">${a.first_name} ${a.last_name}</td><td class="px-4 py-3 text-sm text-gray-500">${a.document_number}</td><td class="px-4 py-3">${role}</td><td class="px-4 py-3">${status}</td><td class="px-4 py-3 text-center space-x-2"><button onclick="editAdmin('${a.id}')" class="bg-blue-500 text-white px-3 py-1 rounded text-xs">✏️ Editar</button>${toggleBtn}${deleteBtn}</td></tr>`;
+                h+=`<tr class="hover:bg-gray-50"><td class="px-4 py-3 text-sm font-medium">${a.first_name} ${a.last_name}</td><td class="px-4 py-3 text-sm text-gray-500">${a.document_number}</td><td class="px-4 py-3">${role}</td><td class="px-4 py-3">${status}</td><td class="px-4 py-3 text-center space-x-2"><button onclick="editAdmin('${a.id}')" class="bg-blue-500 text-white px-3 py-1 rounded text-xs">Editar</button>${toggleBtn}${deleteBtn}</td></tr>`;
             });
             h+='</tbody></table>';
             container.innerHTML=h;
