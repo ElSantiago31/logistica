@@ -109,7 +109,7 @@
 (function(){
     const t=localStorage.getItem('access_token'),u=JSON.parse(localStorage.getItem('user')||'{}');
     if(!t||!['superadmin','admin'].includes(u.user_type)){location.href='/admin/login';return}
-        if(u.user_type==='superadmin'){}
+        if(u.user_type==='superadmin'||u.user_type==='owner'){}
 })();
 function getToken(){return localStorage.getItem('access_token');}
 function updateEndDateMin(){

@@ -113,7 +113,7 @@
 (function(){
     var u=JSON.parse(localStorage.getItem('user')||'{}');
     var el=document.getElementById('userName');if(el)el.textContent=u.first_name+' '+u.last_name;
-    if(u.user_type==='superadmin'){
+    if(u.user_type==='superadmin'||u.user_type==='owner'){
         var s=document.getElementById('superadminLink');if(s)s.classList.remove('hidden');
         var sm=document.getElementById('superadminLinkM');if(sm)sm.classList.remove('hidden');
         var rl=document.getElementById('referralsLink');if(rl)rl.classList.remove('hidden');

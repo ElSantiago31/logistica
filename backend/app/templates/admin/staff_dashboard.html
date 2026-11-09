@@ -39,7 +39,7 @@
     const u = JSON.parse(localStorage.getItem('user') || '{}');
     // Operadores asignados como checkin también pueden acceder.
     // Coordinadores con cupos también usan esta vista (reportar novedades/vetos).
-    if (!t || !['checkin', 'superadmin', 'admin', 'operator'].includes(u.user_type)) {
+    if (!t || !['checkin', 'superadmin', 'owner', 'admin', 'operator'].includes(u.user_type)) {
         location.href = '/admin/login';
         return;
     }
@@ -47,6 +47,7 @@
     const badge = document.getElementById('roleBadge');
     const roleMap = {
         checkin: {text: 'Check-in', bg: 'bg-green-600'},
+        owner: {text: 'Owner', bg: 'bg-purple-700'},
         superadmin: {text: 'Superadmin', bg: 'bg-purple-600'},
         operator: {text: 'Operador', bg: 'bg-blue-600'},
         coordinator: {text: 'Coordinador', bg: 'bg-amber-600'},
@@ -93,7 +94,7 @@ async function loadEvents() {
                 btns.push(`<a href="/admin/events/${e.id}/payroll" class="inline-block bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700">📋 Nómina</a>`);
             }
             // Incidencias y vetos: superadmin o coordinador (con cupo en el evento).
-            if (u.user_type === 'superadmin' || u.user_type === 'admin') {
+            if (u.user_type === 'superadmin' || u.user_type === 'owner' || u.user_type === 'admin') {
                 btns.push(`<a href="/admin/events/${e.id}/incidencias" class="inline-block bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-700">⚠️ Incidencias</a>`);
             }
             return `<div class="bg-white rounded-lg shadow p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

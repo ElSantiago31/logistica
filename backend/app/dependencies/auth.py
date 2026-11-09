@@ -98,13 +98,16 @@ def require_roles(*allowed_roles: str):
 
 
 # Convenience dependencies
-require_superadmin = require_roles("superadmin")
-require_superadmin_or_admin = require_roles("superadmin", "admin")
-require_any_role = require_roles("superadmin", "admin", "checkin", "operator")
-require_content_manager = require_roles("superadmin", "admin", "web_admin")
+# OWNER hereda TODO lo de superadmin: toda dependencia que incluye
+# "superadmin" incluye también "owner".
+require_superadmin = require_roles("superadmin", "owner")
+require_superadmin_or_admin = require_roles("superadmin", "admin", "owner")
+require_any_role = require_roles("superadmin", "admin", "checkin", "operator", "owner")
+require_content_manager = require_roles("superadmin", "admin", "web_admin", "owner")
+require_owner = require_roles("owner")
 
 # Módulo ⚠️ Incidencias (/api/incidents): el staff de puerta (rol checkin;
 # intendencia quedó fusionada en check-in) consulta y registra novedades/vetos
 # en tiempo real. Las acciones destructivas (eliminar novedad, reactivar veto)
 # siguen protegidas con require_superadmin_or_admin.
-require_incidents_staff = require_roles("superadmin", "admin", "checkin")
+require_incidents_staff = require_roles("superadmin", "admin", "checkin", "owner")

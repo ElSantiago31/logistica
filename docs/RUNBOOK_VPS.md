@@ -280,8 +280,19 @@ docker exec -it logistica_backend python -m scripts.reset_password
 ```
 
 ### Crear un nuevo admin desde la web
-1. Entrar como superadmin (`00000000` / `Admin123!`)
+1. Entrar como owner o superadmin
 2. Ir a **Administración → Superadmin → Crear Admin**
+
+### Promover el Owner (jerarquía superior) — UNA sola vez
+El Owner es el único rol que puede crear, degradar, desactivar y eliminar
+permanentemente SuperAdmins. No se crea desde la web: se promueve desde una
+cuenta SuperAdmin existente con:
+```bash
+docker exec -it logistica_backend python -m scripts.promote_owner <documento_superadmin>
+```
+Idempotente (puede re-ejecutarse sin efecto). Recomendado tras el deploy:
+promover la cuenta del dueño real y luego eliminar permanentemente el
+superadmin por defecto (`00000000`) desde la web.
 
 ---
 

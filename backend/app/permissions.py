@@ -5,6 +5,7 @@ Replaces the scattered inline checks like ``user.user_type not in (...)``.
 
 NOTE on terminology:
   - ``user_type`` is the SYSTEM role of a user account (who can log in):
+      ``owner`` (jerarquía superior: único que gestiona SuperAdmins),
       ``superadmin``, ``admin``, ``checkin``, ``operator``, ``web_admin``,
       ``gerencia`` (read-only 360 event view for company owners).
   - ``coordinator`` as a *concept* (event area leader, planilla grouping,
@@ -20,6 +21,7 @@ from app.models.users import User
 # ------------------------------------------------------------------
 #  Role constants (user_type values)
 # ------------------------------------------------------------------
+OWNER = "owner"  # Jerarquía superior: el ÚNICO que crea/degrada/elimina SuperAdmins. No se asigna por API (scripts.promote_owner).
 SUPERADMIN = "superadmin"
 ADMIN = "admin"
 CHECKIN = "checkin"
@@ -30,18 +32,21 @@ GERENCIA = "gerencia"  # Solo lectura: vista 360 de eventos (dueños de la empre
 # NOTA: el rol 'intendencia' fue eliminado (fusión histórica en 'checkin',
 # migración rm_intendencia_qr). Ya no es seleccionable ni creable.
 
-ALL_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, OPERATOR, WEB_ADMIN, GERENCIA})
+ALL_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, OPERATOR, WEB_ADMIN, GERENCIA})
 
 # Management = users who run the back-office (dashboard, events, operators).
-# GERENCIA NO está aquí: es solo-lectura y no puede modificar nada.
-MANAGEMENT_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN})
+# OWNER hereda todo lo de superadmin. GERENCIA NO está aquí: es solo-lectura.
+MANAGEMENT_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN})
 
 # All staff (non-operator) accounts that may appear in admin views.
-ALL_STAFF: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
+ALL_STAFF: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
 
 # Roles allowed to be CREATED from /admin/superadmin (depending on caller).
+# El rol SuperAdmin solo lo crea el Owner (antes cualquier superadmin podía
+# minar más superadmins — escalada cerrada).
 CREATABLE_BY_ADMIN: frozenset[str] = frozenset({CHECKIN})
-CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
+CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
+CREATABLE_BY_OWNER: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN, WEB_ADMIN, GERENCIA})
 
 
 # ------------------------------------------------------------------
@@ -49,6 +54,11 @@ CREATABLE_BY_SUPERADMIN: frozenset[str] = frozenset({SUPERADMIN, ADMIN, CHECKIN,
 # ------------------------------------------------------------------
 def _roles(user: User | None) -> str:
     return getattr(user, "user_type", "") or ""
+
+
+def is_owner(user: User | None) -> bool:
+    """Jerarquía superior: gestiona SuperAdmins. Hereda todo lo de superadmin."""
+    return _roles(user) == OWNER
 
 
 def is_superadmin(user: User | None) -> bool:
@@ -78,7 +88,7 @@ def is_gerencia(user: User | None) -> bool:
 
 
 # Roles allowed to manage site content (web admin panel /admin/contenido).
-CONTENT_MANAGEMENT_ROLES: frozenset[str] = frozenset({SUPERADMIN, ADMIN, WEB_ADMIN})
+CONTENT_MANAGEMENT_ROLES: frozenset[str] = frozenset({OWNER, SUPERADMIN, ADMIN, WEB_ADMIN})
 
 
 # ------------------------------------------------------------------
@@ -122,10 +132,10 @@ def can_manage_incidents(user: User | None) -> bool:
 def can_manage_users(user: User | None) -> bool:
     """Full /admin/superadmin: create/edit/deactivate admin users.
 
-    ONLY superadmin. Admins can still approve pending operators but
-    cannot create/edit other admin or checkin accounts.
+    Owner (gestiona también SuperAdmins) o superadmin. Admins can still
+    approve pending operators but cannot create/edit other admin accounts.
     """
-    return _roles(user) == SUPERADMIN
+    return _roles(user) in {OWNER, SUPERADMIN}
 
 
 def can_create_checkin(user: User | None) -> bool:

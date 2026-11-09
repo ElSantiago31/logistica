@@ -32,7 +32,8 @@ app/
 Todos los endpoints protegidos usan `Depends(get_current_user)` o variantes:
 - `get_current_user` — Decodifica JWT, retorna usuario (puede no estar activo)
 - `get_current_active_user` — Verifica que el usuario esté activo
-- `require_superadmin` — Solo superadmin
+- `require_superadmin` — superadmin u owner
+- `require_owner` — Solo owner (jerarquía superior)
 
 ### Rate Limiting
 
@@ -64,14 +65,27 @@ Algunos endpoints usan `@limiter.limit("N/minute")` via slowapi:
 | `POST` | `/api/auth/change-password` | Active User | Cambiar contraseña |
 | `GET` | `/api/auth/me` | Active User | Info del usuario actual |
 
-### Endpoints Superadmin
+### Endpoints Superadmin / Owner
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/auth/admins` | Crear admin/coordinador |
-| `GET` | `/api/auth/admins` | Listar admins |
-| `PUT` | `/api/auth/admins/{admin_id}` | Actualizar admin |
-| `DELETE` | `/api/auth/admins/{admin_id}` | Desactivar admin (no eliminarse a sí mismo) |
+| `POST` | `/api/auth/admins` | Crear staff (según jerarquía, ver tabla) |
+| `GET` | `/api/auth/admins` | Listar staff |
+| `PUT` | `/api/auth/admins/{admin_id}` | Actualizar staff (según jerarquía) |
+| `DELETE` | `/api/auth/admins/{admin_id}` | Desactivar staff (según jerarquía) |
+| `DELETE` | `/api/auth/admins/{admin_id}/permanent` | Hard delete — **solo Owner** |
+
+Jerarquía Owner/SuperAdmin (el Owner hereda TODO lo de superadmin):
+
+| Acción | Owner | Superadmin | Admin |
+|---|---|---|---|
+| Crear / promover / degradar SuperAdmin | ✅ | ❌ 403 | ❌ |
+| Desactivar SuperAdmin ajeno | ✅ | ❌ 403 | ❌ |
+| Hard delete (cualquier staff, nunca Owners) | ✅ | ❌ 403 | ❌ |
+| Editar cuenta Owner ajena | ❌ (solo self) | ❌ 403 | ❌ |
+| Crear admin / web_admin / gerencia / checkin | ✅ | ✅ | solo checkin |
+
+Protecciones: el rol Owner **no se asigna por API** (bootstrap: `python -m scripts.promote_owner <documento>`, idempotente) · los Owners nunca se eliminan permanentemente · no se puede dejar el sistema sin Owners activos (ni por auto-desactivación ni por auto-degradación).
 
 ### Detalle de Endpoints
 

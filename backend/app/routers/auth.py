@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -35,6 +35,7 @@ from app.dependencies.auth import (
     get_current_active_user,
     require_superadmin,
     require_superadmin_or_admin,
+    require_owner,
 )
 from app.dependencies.rate_limit import limiter
 
@@ -466,8 +467,10 @@ async def create_admin(
 ):
     """Create a new staff user.
 
-    - SuperAdmin may create: admin, checkin.
+    - Owner may create: superadmin, admin, checkin, web_admin, gerencia.
+    - SuperAdmin may create: admin, checkin, web_admin, gerencia (NO superadmin).
     - Admin may create: checkin only.
+    - El rol Owner nunca se asigna por API (bootstrap: scripts.promote_owner).
     """
     required = ["first_name", "last_name", "document_number", "password"]
     for f in required:
@@ -494,16 +497,24 @@ async def create_admin(
         if existing.scalar_one_or_none():
             raise HTTPException(status_code=409, detail="El correo electrónico ya está registrado")
 
-    # New admin/coordinator accounts default to checkin (lowest staff role).
-    # Only superadmin may create an "admin"; admin may only create checkin.
+    # Jerarquía Owner/SuperAdmin: Owner crea cualquier staff (incl. SuperAdmin);
+    # superadmin crea staff SIN SuperAdmin; admin solo checkin. El rol Owner
+    # jamás se asigna por API (bootstrap: scripts.promote_owner).
     from app import permissions
     requested_type = request.get("user_type", permissions.CHECKIN)
-    if permissions.is_superadmin(current_user):
-        allowed_create = permissions.CREATABLE_BY_SUPERADMIN  # {admin, checkin}
+    if permissions.is_owner(current_user):
+        allowed_create = permissions.CREATABLE_BY_OWNER  # {superadmin, admin, checkin, web_admin, gerencia}
+    elif permissions.is_superadmin(current_user):
+        allowed_create = permissions.CREATABLE_BY_SUPERADMIN  # {admin, checkin, web_admin, gerencia}
     elif permissions.is_admin(current_user):
         allowed_create = permissions.CREATABLE_BY_ADMIN       # {checkin}
     else:
         allowed_create = set()
+    if requested_type == permissions.OWNER:
+        raise HTTPException(status_code=403, detail="El rol Owner no se asigna por API (usar scripts.promote_owner)")
+    if requested_type == permissions.SUPERADMIN and not permissions.is_owner(current_user):
+        # Antes se degradaba silenciosamente a checkin; ahora se rechaza explícito.
+        raise HTTPException(status_code=403, detail="Solo el Owner puede crear cuentas SuperAdmin")
     user_type = requested_type if requested_type in allowed_create else permissions.CHECKIN
 
     user = User(
@@ -576,22 +587,49 @@ async def update_admin(
     if permissions.is_admin(current_user) and admin.user_type not in (permissions.CHECKIN,):
         raise HTTPException(status_code=403, detail="Solo puedes editar usuarios checkin")
 
+    # Jerarquía Owner/SuperAdmin:
+    # - Una cuenta Owner solo puede ser editada por su propio dueño (self-edit).
+    # - Editar una cuenta SuperAdmin ajena (incl. is_active/contraseña) exige
+    #   ser Owner: cierra la puerta trasera de desactivar superadmins por aquí.
+    if permissions.is_owner(admin) and current_user.id != admin.id:
+        raise HTTPException(status_code=403, detail="Solo el propio Owner puede editar su cuenta")
+    if permissions.is_superadmin(admin) and current_user.id != admin.id and not permissions.is_owner(current_user):
+        raise HTTPException(status_code=403, detail="Solo el Owner puede editar una cuenta SuperAdmin")
+
     # SECURITY: validate user_type changes to prevent privilege escalation.
     # Nota: si el frontend reenvía el mismo user_type que ya tiene el usuario
     # (caso típico cuando un superadmin edita su propia cuenta), no hay cambio
     # real de rol y omitimos la validación para permitir el guardado.
     if "user_type" in request and request["user_type"] != admin.user_type:
         new_type = request["user_type"]
-        if permissions.is_superadmin(current_user):
+        if permissions.is_owner(current_user):
+            allowed_update = permissions.CREATABLE_BY_OWNER | {permissions.ADMIN}
+        elif permissions.is_superadmin(current_user):
             allowed_update = permissions.CREATABLE_BY_SUPERADMIN | {permissions.ADMIN}
         elif permissions.is_admin(current_user):
             allowed_update = permissions.CREATABLE_BY_ADMIN  # {checkin}
         else:
             allowed_update = set()
-        # Only superadmin can assign the SuperAdmin role.
-        # Admins cannot promote anyone to superadmin.
-        if new_type == permissions.SUPERADMIN and not permissions.is_superadmin(current_user):
-            raise HTTPException(status_code=403, detail="No tienes permiso para asignar el rol SuperAdmin")
+        # El rol Owner no se asigna NI se quita por API (bootstrap con
+        # scripts.promote_owner); su degradación también está protegida por
+        # la regla de último Owner activo más abajo.
+        if new_type == permissions.OWNER:
+            raise HTTPException(status_code=403, detail="El rol Owner no se asigna por API")
+        if permissions.is_owner(admin) and new_type != permissions.OWNER:
+            # Auto-degradación del Owner: no dejar el sistema sin Owners activos.
+            active_owners = await db.execute(
+                select(func.count()).select_from(User).where(
+                    User.user_type == permissions.OWNER, User.is_active == True
+                )
+            )
+            if (active_owners.scalar() or 0) < 2:
+                raise HTTPException(status_code=403, detail="No puedes dejar el sistema sin Owners activos")
+        # Solo el Owner asigna el rol SuperAdmin; degradar a un SuperAdmin
+        # existente también requiere Owner (jerarquía).
+        if new_type == permissions.SUPERADMIN and not permissions.is_owner(current_user):
+            raise HTTPException(status_code=403, detail="Solo el Owner puede asignar el rol SuperAdmin")
+        if permissions.is_superadmin(admin) and not permissions.is_owner(current_user):
+            raise HTTPException(status_code=403, detail="Solo el Owner puede cambiar el rol de un SuperAdmin")
         if new_type not in allowed_update:
             raise HTTPException(status_code=403, detail=f"No tienes permiso para asignar el rol '{new_type}'")
         admin.user_type = new_type
@@ -640,9 +678,10 @@ async def delete_admin(
 ):
     """Deactivate a staff user.
 
-    Reglas:
-    - Un superadmin NO puede eliminar a OTRO superadmin (solo a sí mismo).
-    - Un superadmin SÍ puede autoeliminarse (desactivar su propia cuenta).
+    Reglas (jerarquía Owner/SuperAdmin):
+    - Un Owner solo puede ser desactivado por sí mismo, y solo si queda
+      al menos otro Owner activo (protección de último Owner).
+    - Un SuperAdmin solo puede ser desactivado por un Owner o por sí mismo.
     - Un admin solo puede desactivar usuarios checkin.
     """
     from app import permissions
@@ -652,13 +691,35 @@ async def delete_admin(
     if not admin:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
-    # Un superadmin no puede eliminar a OTRO superadmin.
-    # Solo puede desactivar su propia cuenta (autoeliminación).
-    if permissions.is_superadmin(admin) and admin.id != current_user.id:
+    # Jerarquía Owner/SuperAdmin:
+    # - Nadie desactiva a un Owner ajeno; el Owner solo a sí mismo y con
+    #   protección de último Owner activo.
+    # - Un SuperAdmin ajeno solo puede ser desactivado por un Owner.
+    if permissions.is_owner(admin) and current_user.id != admin.id:
         raise HTTPException(
             status_code=403,
-            detail="No puedes eliminar a otro superadmin. Solo puedes eliminar tu propia cuenta.",
+            detail="Solo el propio Owner puede desactivar su cuenta",
         )
+
+    if permissions.is_superadmin(admin) and current_user.id != admin.id and not permissions.is_owner(current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el Owner puede desactivar a un SuperAdmin",
+        )
+
+    if permissions.is_owner(admin):
+        active_owners = await db.execute(
+            select(func.count()).select_from(User).where(
+                User.user_type == permissions.OWNER,
+                User.is_active == True,
+                User.id != admin.id,
+            )
+        )
+        if (active_owners.scalar() or 0) < 1:
+            raise HTTPException(
+                status_code=403,
+                detail="No puedes dejar el sistema sin Owners activos",
+            )
 
     # Admin can only deactivate checkin users.
     if permissions.is_admin(current_user) and admin.user_type != permissions.CHECKIN:
@@ -671,14 +732,17 @@ async def delete_admin(
 @router.delete("/admins/{admin_id}/permanent")
 async def delete_admin_permanent(
     admin_id: uuid.UUID,
-    current_user: User = Depends(require_superadmin),
+    current_user: User = Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     """Permanently delete a staff user (hard delete).
 
-    Reglas:
-    - Solo superadmin puede eliminar permanentemente.
-    - No se puede eliminar a ningún superadmin (ni a sí mismo).
+    Reglas (jerarquía Owner/SuperAdmin):
+    - Solo el Owner elimina permanentemente (los superadmins ya no pueden).
+    - Los SuperAdmins SÍ se pueden eliminar permanentemente (solo por Owner):
+    así se retiran del sistema cuentas superadmin sobrantes.
+    - Los Owners NUNCA se eliminan permanentemente (solo se desactivan).
+    - No se puede eliminar a sí mismo.
     - Limpia registros relacionados antes de eliminar.
     """
     from app import permissions
@@ -690,11 +754,12 @@ async def delete_admin_permanent(
     if not admin:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
-    # No se puede eliminar a ningún superadmin.
-    if permissions.is_superadmin(admin):
+    # Los Owners no se eliminan permanentemente (protección de la jerarquía):
+    # su retiro del sistema es por desactivación.
+    if permissions.is_owner(admin):
         raise HTTPException(
             status_code=403,
-            detail="No puedes eliminar a un superadmin.",
+            detail="Un Owner no se puede eliminar permanentemente. Usa desactivar.",
         )
 
     # No se puede eliminar a sí mismo permanentemente.
