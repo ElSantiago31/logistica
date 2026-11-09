@@ -87,6 +87,18 @@ Jerarquía Owner/SuperAdmin (el Owner hereda TODO lo de superadmin):
 
 Protecciones: el rol Owner **no se asigna por API** (bootstrap: `python -m scripts.promote_owner <documento>`, idempotente) · los Owners nunca se eliminan permanentemente · no se puede dejar el sistema sin Owners activos (ni por auto-desactivación ni por auto-degradación).
 
+### Rol Consulta (solo lectura)
+
+Ver e **imprimir nómina** y **consultar operadores**. Sin escritura en ningún endpoint. Creable por Owner/Superadmin desde `/admin/superadmin`.
+
+| Módulo | Puede ✅ | Bloqueado ❌ (403) |
+|---|---|---|
+| Nómina | `GET /events/{id}/payable`, `GET /events/{id}/status`, `GET /events/{id}/planilla-coordinador` (+ Imprimir PDF de la página) | firmar, pagar, facturas (individual/bulk), sync, uniformes, evaluaciones, planilla-debug, novedades |
+| Operadores | `GET /api/operators/`, `GET /{user_id}` (detalle con RUT/cédulas) | PUT, DELETE, approve/reject, foto, bloquear |
+| Eventos | `GET /api/events/` (solo para navegar: botón "Nómina" por evento) | crear/editar/eliminar/asignar/importar |
+
+UI: login redirige a `/admin/operators` · nav muestra solo Eventos y Operadores · nómina en modo "Solo lectura" (mantiene Imprimir y descarga de planilla) · `_PERMITTED_VIEW` en `payroll.py` es la fuente de verdad de nómina.
+
 ### Detalle de Endpoints
 
 #### `POST /api/auth/login`
