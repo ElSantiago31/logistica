@@ -176,3 +176,28 @@ class TestDeleteHierarchy:
         r = await client.delete(f"/api/auth/admins/{owner.id}", headers=_hdr(owner))
         assert r.status_code == 403, r.text
         assert "Owners activos" in r.json()["detail"]
+
+
+class TestOwnerInheritsEverything:
+    """El Owner hereda TODOS los permisos de superadmin (regresión del fix)."""
+
+    @pytest.mark.asyncio
+    async def test_owner_creates_event(self, client, roles_env):
+        owner, _, _ = roles_env
+        r = await client.post(
+            "/api/events/",
+            json={
+                "name": "Evento Owner",
+                "start_date": "2026-12-01T08:00:00Z",
+                "end_date": "2026-12-01T18:00:00Z",
+                "location": "Plaza",
+            },
+            headers=_hdr(owner),
+        )
+        assert r.status_code in (200, 201), r.text
+
+    @pytest.mark.asyncio
+    async def test_owner_whatsapp_config_status(self, client, roles_env):
+        owner, _, _ = roles_env
+        r = await client.get("/api/whatsapp/config-status", headers=_hdr(owner))
+        assert r.status_code == 200, r.text

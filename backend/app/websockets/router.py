@@ -209,7 +209,7 @@ async def ws_admin_contacts(
         await websocket.close(code=4401, reason="Token inválido o expirado")
         return
 
-    if user.user_type not in ("superadmin", "admin", "web_admin"):
+    if user.user_type not in ("superadmin", "owner", "admin", "web_admin"):
         await websocket.close(code=4403, reason="Sin permisos para este canal")
         return
 
@@ -251,7 +251,7 @@ async def ws_stats(user: User = Depends(get_current_user)):
     lo que filtraba métricas internas (conteo de conexiones y salas activas)
     a cualquiera sin token.
     """
-    if user.user_type not in ("superadmin", "admin", "web_admin"):
+    if user.user_type not in ("superadmin", "owner", "admin", "web_admin"):
         raise HTTPException(403, "Sin permisos")
     return {
         "total_connections": manager.get_connection_count(),

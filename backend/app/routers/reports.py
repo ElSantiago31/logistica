@@ -35,7 +35,7 @@ def _csv_response(data, filename, fieldnames):
 
 @router.get("/events/{event_id}/attendance.csv")
 async def export_attendance_csv(event_id: uuid.UUID, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    if user.user_type not in ("admin", "superadmin"):
+    if user.user_type not in ("admin", "superadmin", "owner"):
         raise HTTPException(403)
     event = await db.get(Event, event_id)
     if not event:
@@ -58,7 +58,7 @@ async def export_attendance_csv(event_id: uuid.UUID, db: AsyncSession = Depends(
 
 @router.get("/events/{event_id}/payroll.csv")
 async def export_payroll_csv(event_id: uuid.UUID, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    if user.user_type not in ("admin", "superadmin"):
+    if user.user_type not in ("admin", "superadmin", "owner"):
         raise HTTPException(403)
     event = await db.get(Event, event_id)
     if not event:
@@ -83,7 +83,7 @@ async def export_payroll_csv(event_id: uuid.UUID, db: AsyncSession = Depends(get
 
 @router.get("/events/{event_id}/evaluations.csv")
 async def export_evaluations_csv(event_id: uuid.UUID, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    if user.user_type not in ("admin", "superadmin"):
+    if user.user_type not in ("admin", "superadmin", "owner"):
         raise HTTPException(403)
     result = await db.execute(
         select(Evaluation, Operator, User)
@@ -103,7 +103,7 @@ async def export_evaluations_csv(event_id: uuid.UUID, db: AsyncSession = Depends
 
 @router.get("/operators.csv")
 async def export_operators_csv(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    if user.user_type not in ("admin", "superadmin"):
+    if user.user_type not in ("admin", "superadmin", "owner"):
         raise HTTPException(403)
     result = await db.execute(select(Operator, User).join(User, User.id == Operator.user_id))
     rows = result.all()

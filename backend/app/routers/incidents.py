@@ -72,7 +72,7 @@ async def _resolve_user_name(db: AsyncSession, user_id: uuid.UUID | None) -> str
 
 # Roles con acceso completo al módulo: management + staff de puerta
 # (rol Check-in; el rol 'intendencia' fue eliminado: quedó fusionado en check-in).
-INCIDENTS_BASE_ROLES = ("superadmin", "admin", "checkin")
+INCIDENTS_BASE_ROLES = ("superadmin", "owner", "admin", "checkin")
 
 
 async def _require_incidents_access(

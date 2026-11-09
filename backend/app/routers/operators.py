@@ -552,7 +552,7 @@ async def get_operator_evaluations(
     from app.models.payroll import Evaluation
     from app.models.events import Event
 
-    is_admin = current_user.user_type in ("superadmin", "admin")
+    is_admin = current_user.user_type in ("superadmin", "owner", "admin")
     if not is_admin and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
 
@@ -714,7 +714,7 @@ async def upload_photo(
     import os
     from app.config import settings
 
-    if current_user.user_type not in ("superadmin", "admin") and current_user.id != user_id:
+    if current_user.user_type not in ("superadmin", "owner", "admin") and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
 
     # Get operator profile directly

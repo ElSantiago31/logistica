@@ -150,8 +150,8 @@ def can_create_checkin(user: User | None) -> bool:
 
 
 def can_create_admin(user: User | None) -> bool:
-    """Create a new admin user. ONLY superadmin."""
-    return _roles(user) == SUPERADMIN
+    """Create a new admin user. Owner o superadmin."""
+    return _roles(user) in {OWNER, SUPERADMIN}
 
 
 def can_checkin(user: User | None) -> bool:
@@ -180,6 +180,8 @@ def can_manage_content(user: User | None) -> bool:
 
 def creatable_roles_for(user: User | None) -> list[str]:
     """Which user_types this caller is allowed to create."""
+    if is_owner(user):
+        return sorted(CREATABLE_BY_OWNER)
     if is_superadmin(user):
         return sorted(CREATABLE_BY_SUPERADMIN)
     if is_admin(user):
