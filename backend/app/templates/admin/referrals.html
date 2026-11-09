@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Referidos - Logística Admin</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <title>Referidos - LogÃ­stica Admin</title>
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
     <style>
         .toast { animation: slideIn 0.3s ease-out; }
         @keyframes slideIn { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -24,14 +24,14 @@
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
             <div>
                 <h1 class="text-2xl font-bold text-gray-800">Referidos</h1>
-                <p class="text-sm text-gray-500">Genera códigos de referido y monitorea las métricas por referente.</p>
+                <p class="text-sm text-gray-500">Genera cÃ³digos de referido y monitorea las mÃ©tricas por referente.</p>
             </div>
             <div class="flex gap-2">
                 <button onclick="openCreateModal()" class="px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90" style="background:#cf9b62;color:#1a1a1a;">
-                    ➕ Generar código
+                    âž• Generar cÃ³digo
                 </button>
                 <button onclick="exportExcel()" id="export-btn" class="px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90" style="background:#785631;color:#fff2e4;">
-                    📥 Exportar Excel
+                    ðŸ“¥ Exportar Excel
                 </button>
             </div>
         </div>
@@ -39,35 +39,35 @@
         <!-- Stats globales -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             <div class="bg-white rounded-xl shadow p-4 border-l-4" style="border-color:#cf9b62;">
-                <p class="text-xs text-gray-500 uppercase">Códigos</p>
-                <p id="stat-codes" class="text-2xl font-bold text-gray-800">—</p>
+                <p class="text-xs text-gray-500 uppercase">CÃ³digos</p>
+                <p id="stat-codes" class="text-2xl font-bold text-gray-800">â€”</p>
             </div>
             <div class="bg-white rounded-xl shadow p-4 border-l-4" style="border-color:#4ade80;">
                 <p class="text-xs text-gray-500 uppercase">Activos</p>
-                <p id="stat-active" class="text-2xl font-bold text-gray-800">—</p>
+                <p id="stat-active" class="text-2xl font-bold text-gray-800">â€”</p>
             </div>
             <div class="bg-white rounded-xl shadow p-4 border-l-4" style="border-color:#60a5fa;">
                 <p class="text-xs text-gray-500 uppercase">Referidos totales</p>
-                <p id="stat-referrals" class="text-2xl font-bold text-gray-800">—</p>
+                <p id="stat-referrals" class="text-2xl font-bold text-gray-800">â€”</p>
             </div>
             <div class="bg-white rounded-xl shadow p-4 border-l-4" style="border-color:#f472b6;">
                 <p class="text-xs text-gray-500 uppercase">Trabajaron</p>
-                <p id="stat-worked" class="text-2xl font-bold text-gray-800">—</p>
+                <p id="stat-worked" class="text-2xl font-bold text-gray-800">â€”</p>
             </div>
         </div>
 
-        <!-- Tabla de códigos -->
+        <!-- Tabla de cÃ³digos -->
         <div class="bg-white rounded-xl shadow overflow-hidden">
             <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-                <h2 class="font-semibold text-gray-700">Códigos de referido</h2>
-                <input type="text" id="search" placeholder="Buscar por código o nombre..." oninput="renderTable()"
+                <h2 class="font-semibold text-gray-700">CÃ³digos de referido</h2>
+                <input type="text" id="search" placeholder="Buscar por cÃ³digo o nombre..." oninput="renderTable()"
                     class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-48 sm:w-64">
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="bg-gray-50 text-gray-600">
                         <tr>
-                            <th class="px-4 py-3 text-left">Código</th>
+                            <th class="px-4 py-3 text-left">CÃ³digo</th>
                             <th class="px-4 py-3 text-left">Referente</th>
                             <th class="px-4 py-3 text-center">Estado</th>
                             <th class="px-4 py-3 text-center">Referidos</th>
@@ -84,11 +84,11 @@
         </div>
     </div>
 
-    <!-- Modal: generar código -->
+    <!-- Modal: generar cÃ³digo -->
     <div id="create-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
         <div class="bg-white rounded-xl shadow-lg max-w-md w-full p-6">
-            <h3 class="text-lg font-bold text-gray-800 mb-2">Generar código de referido</h3>
-            <p class="text-sm text-gray-500 mb-4">Busca un operador activo para generar su código único (AC-NOMBRE-XXXX).</p>
+            <h3 class="text-lg font-bold text-gray-800 mb-2">Generar cÃ³digo de referido</h3>
+            <p class="text-sm text-gray-500 mb-4">Busca un operador activo para generar su cÃ³digo Ãºnico (AC-NOMBRE-XXXX).</p>
             <input type="text" id="operator-search" placeholder="Buscar operador por nombre o documento..."
                 oninput="searchOperators()" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm mb-2"
                 style="text-transform:none">
@@ -109,7 +109,7 @@
                     <h3 id="detail-title" class="text-lg font-bold text-gray-800">Referente</h3>
                     <p id="detail-code" class="text-sm font-mono" style="color:#cf9b62;"></p>
                 </div>
-                <button onclick="closeDetailModal()" class="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+                <button onclick="closeDetailModal()" class="text-gray-400 hover:text-gray-600 text-xl">âœ•</button>
             </div>
             <div id="detail-metrics" class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4"></div>
             <h4 class="font-semibold text-gray-700 mb-2 text-sm">Referidos</h4>
@@ -169,7 +169,7 @@ async function loadCodes(){
         renderTable();
     } catch(e) {
         document.getElementById('codes-tbody').innerHTML =
-            '<tr><td colspan="7" class="px-4 py-8 text-center text-red-400">Error cargando códigos</td></tr>';
+            '<tr><td colspan="7" class="px-4 py-8 text-center text-red-400">Error cargando cÃ³digos</td></tr>';
     }
 }
 
@@ -181,7 +181,7 @@ function renderTable(){
     );
     const tb = document.getElementById('codes-tbody');
     if (!filtered.length) {
-        tb.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">Sin códigos aún. Genera el primero con «Generar código».</td></tr>';
+        tb.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">Sin cÃ³digos aÃºn. Genera el primero con Â«Generar cÃ³digoÂ».</td></tr>';
         return;
     }
     tb.innerHTML = filtered.map(c => `
@@ -216,7 +216,7 @@ function authHeaders(){
 
 function copyCode(code){
     navigator.clipboard.writeText(code)
-        .then(() => toast('Código copiado: ' + code, 'success'))
+        .then(() => toast('CÃ³digo copiado: ' + code, 'success'))
         .catch(() => toast('No se pudo copiar', 'error'));
 }
 
@@ -229,13 +229,13 @@ async function toggleCode(codeId, active){
         });
         const d = await r.json();
         if (!r.ok) { toast(d.detail || 'Error', 'error'); return; }
-        toast(active ? 'Código habilitado' : 'Código deshabilitado', 'success');
+        toast(active ? 'CÃ³digo habilitado' : 'CÃ³digo deshabilitado', 'success');
         await loadCodes();
         await loadStats();
-    } catch(e) { toast('Error de conexión', 'error'); }
+    } catch(e) { toast('Error de conexiÃ³n', 'error'); }
 }
 
-// --- Crear código ---
+// --- Crear cÃ³digo ---
 function openCreateModal(){
     selectedOperatorId = null;
     document.getElementById('selected-operator').classList.add('hidden');
@@ -280,7 +280,7 @@ async function searchOperators(){
 function selectOperator(id, label){
     selectedOperatorId = id;
     const el = document.getElementById('selected-operator');
-    el.textContent = '✅ ' + label;
+    el.textContent = 'âœ… ' + label;
     el.classList.remove('hidden');
     document.getElementById('operator-results').classList.add('hidden');
     document.getElementById('create-btn').disabled = false;
@@ -299,11 +299,11 @@ async function createCode(){
         });
         const d = await r.json();
         if (!r.ok) { toast(d.detail || 'Error', 'error'); return; }
-        toast('Código generado: ' + d.code, 'success');
+        toast('CÃ³digo generado: ' + d.code, 'success');
         closeCreateModal();
         await loadCodes();
         await loadStats();
-    } catch(e) { toast('Error de conexión', 'error'); }
+    } catch(e) { toast('Error de conexiÃ³n', 'error'); }
     finally { btn.disabled = false; btn.textContent = 'Generar'; }
 }
 
@@ -314,7 +314,7 @@ async function showDetail(operatorId){
         if (!r.ok) { toast('Error cargando detalle', 'error'); return; }
         const d = await r.json();
         document.getElementById('detail-title').textContent = d.operator_name;
-        document.getElementById('detail-code').textContent = d.code ? d.code.code + (d.code.is_active ? '' : ' (inactivo)') : 'Sin código';
+        document.getElementById('detail-code').textContent = d.code ? d.code.code + (d.code.is_active ? '' : ' (inactivo)') : 'Sin cÃ³digo';
         const m = d.metrics;
         document.getElementById('detail-metrics').innerHTML = [
             ['Total', m.total_referrals], ['Activos', m.active_referrals],
@@ -329,12 +329,12 @@ async function showDetail(operatorId){
             <tr>
                 <td class="px-3 py-2">${ref.name}</td>
                 <td class="px-3 py-2 text-gray-500">${ref.document || ''}</td>
-                <td class="px-3 py-2 text-center">${ref.is_active ? '✅' : '❌'}</td>
+                <td class="px-3 py-2 text-center">${ref.is_active ? 'âœ…' : 'âŒ'}</td>
                 <td class="px-3 py-2 text-gray-500 text-xs">${(ref.registered_at || '').slice(0, 10)}</td>
-            </tr>`).join('') : '<tr><td colspan="4" class="px-3 py-4 text-center text-gray-400">Sin referidos aún</td></tr>';
+            </tr>`).join('') : '<tr><td colspan="4" class="px-3 py-4 text-center text-gray-400">Sin referidos aÃºn</td></tr>';
         const modal = document.getElementById('detail-modal');
         modal.classList.remove('hidden'); modal.classList.add('flex');
-    } catch(e) { toast('Error de conexión', 'error'); }
+    } catch(e) { toast('Error de conexiÃ³n', 'error'); }
 }
 function closeDetailModal(){
     const m = document.getElementById('detail-modal');

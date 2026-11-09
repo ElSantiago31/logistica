@@ -1,12 +1,12 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard - Logística Admin</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <title>Dashboard - LogÃ­stica Admin</title>
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 <style>
         .toast { animation: slideIn 0.3s ease-out; }
         @keyframes slideIn { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -30,15 +30,15 @@
              style="background:linear-gradient(135deg,#17110c 0%,#0b0b0b 100%);border:1px solid rgba(207,155,98,.35);">
             <div>
                 <p class="text-xs font-bold uppercase tracking-[0.2em]" style="color:#cf9b62;">Sitio web corporativo</p>
-                <h2 class="text-xl sm:text-2xl font-bold mt-2" style="color:#fff2e4;">Administrar noticias e imágenes</h2>
+                <h2 class="text-xl sm:text-2xl font-bold mt-2" style="color:#fff2e4;">Administrar noticias e imÃ¡genes</h2>
                 <p class="text-sm mt-2 max-w-2xl" style="color:#b7a48f;">
-                    Gestiona el contenido que se mostrará en la página principal de A&C Eventos.
+                    Gestiona el contenido que se mostrarÃ¡ en la pÃ¡gina principal de A&C Eventos.
                 </p>
             </div>
             <a href="/admin/contenido"
                class="inline-flex items-center justify-center px-5 py-3 rounded-lg font-bold transition hover:opacity-90 whitespace-nowrap"
                style="background:#cf9b62;color:#1a1a1a;">
-                Abrir administrador de contenido →
+                Abrir administrador de contenido â†’
             </a>
         </div>
 
@@ -75,7 +75,7 @@
         <!-- Operators by Role -->
         <div class="mb-4 flex items-center justify-between">
             <h2 class="text-xl font-bold text-gray-800">Operadores por Rol</h2>
-            <a href="/admin/operators" class="text-primary-600 hover:text-primary-800 text-sm font-medium">Ver todos los operadores →</a>
+            <a href="/admin/operators" class="text-primary-600 hover:text-primary-800 text-sm font-medium">Ver todos los operadores â†’</a>
         </div>
         <div id="rolesContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             <div class="col-span-full p-8 text-center text-gray-400 loading">Cargando...</div>
@@ -163,9 +163,9 @@
             let h = `<div class="flex items-center justify-between mt-3 pt-2 border-t border-gray-100">`;
             h += `<span class="text-xs text-gray-400">Mostrando ${start}-${end} de ${total}</span>`;
             h += `<div class="flex gap-1 items-center">`;
-            if (current > 0) h += `<button ${onclickPrev} class="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 text-gray-600">← Ant</button>`;
+            if (current > 0) h += `<button ${onclickPrev} class="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 text-gray-600">â† Ant</button>`;
             h += `<span class="px-2 py-1 text-xs text-gray-500">${current+1}/${totalPages}</span>`;
-            if (current < totalPages-1) h += `<button ${onclickNext} class="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 text-gray-600">Sig →</button>`;
+            if (current < totalPages-1) h += `<button ${onclickNext} class="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 text-gray-600">Sig â†’</button>`;
             h += `</div></div>`;
             return h;
         }
@@ -221,7 +221,7 @@
 
             let html = `
             <div class="mb-4 mt-8 flex items-center justify-between">
-                <h2 class="text-xl font-bold text-gray-800">⚠️ Sin Experiencia Asignada</h2>
+                <h2 class="text-xl font-bold text-gray-800">âš ï¸ Sin Experiencia Asignada</h2>
                 <span class="inline-flex items-center justify-center px-3 py-1 rounded-full text-sm font-bold bg-amber-100 text-amber-800">${total}</span>
             </div>
             <div class="bg-white rounded-xl shadow overflow-hidden border-t-4 border-amber-400">

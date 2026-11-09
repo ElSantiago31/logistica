@@ -1,4 +1,4 @@
-{% set active_page = 'events' %}
+﻿{% set active_page = 'events' %}
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -6,8 +6,8 @@
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Editar Evento - Logística Admin</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <title>Editar Evento - LogÃ­stica Admin</title>
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
     <style>.stage-hidden{display:none!important}</style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -15,19 +15,19 @@
 
     <div class="max-w-3xl mx-auto px-4 py-6">
         <div class="flex items-center gap-3 mb-6">
-            <a href="/admin/events/{{ event_id }}" class="text-gray-600 hover:text-gray-900 text-sm">← Volver al evento</a>
+            <a href="/admin/events/{{ event_id }}" class="text-gray-600 hover:text-gray-900 text-sm">â† Volver al evento</a>
             <h1 class="text-xl font-bold text-gray-800">Editar Evento</h1>
         </div>
         <form id="eventForm" class="space-y-6">
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
-                <h2 class="text-lg font-semibold text-gray-800">Información del Evento</h2>
+                <h2 class="text-lg font-semibold text-gray-800">InformaciÃ³n del Evento</h2>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div class="md:col-span-2">
                         <label class="block text-sm font-medium text-gray-700 mb-1">Nombre del Evento *</label>
                         <input type="text" id="name" required class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Ubicación *</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">UbicaciÃ³n *</label>
                         <input type="text" id="location" required class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
@@ -47,12 +47,12 @@
                         <input type="text" id="client_name" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Teléfono Cliente</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">TelÃ©fono Cliente</label>
                         <input type="text" id="client_phone" class="w-full border rounded-lg px-3 py-2">
                     </div>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">DescripciÃ³n</label>
                     <textarea id="description" rows="3" class="w-full border rounded-lg px-3 py-2"></textarea>
                 </div>
                 <div>
@@ -60,18 +60,18 @@
                     <textarea id="notes" rows="2" class="w-full border rounded-lg px-3 py-2"></textarea>
                 </div>
             </div>
-            <!-- Staff System Assignments (checkin — incluye gestión de indumentaria) -->
+            <!-- Staff System Assignments (checkin â€” incluye gestiÃ³n de indumentaria) -->
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h2 class="text-lg font-semibold text-gray-800">Personal del Sistema</h2>
-                <p class="text-xs text-gray-500">Asigna qué usuarios de Check-in pueden ver este evento. El rol de Check-in también gestiona la indumentaria de los operadores. También puedes buscar operadores para asignarlos como staff.</p>
+                <p class="text-xs text-gray-500">Asigna quÃ© usuarios de Check-in pueden ver este evento. El rol de Check-in tambiÃ©n gestiona la indumentaria de los operadores. TambiÃ©n puedes buscar operadores para asignarlos como staff.</p>
                 <!-- Buscador de operadores -->
                 <div class="relative">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">🔍 Buscar operador (por nombre o cédula)</label>
-                    <input type="text" id="opSearchInput" placeholder="Escribe nombre o cédula (mín. 2 caracteres)..." class="w-full border rounded-lg px-3 py-2 text-sm" autocomplete="off">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ðŸ” Buscar operador (por nombre o cÃ©dula)</label>
+                    <input type="text" id="opSearchInput" placeholder="Escribe nombre o cÃ©dula (mÃ­n. 2 caracteres)..." class="w-full border rounded-lg px-3 py-2 text-sm" autocomplete="off">
                     <div id="opSearchResults" class="hidden absolute z-20 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-72 overflow-y-auto"></div>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">🟢 Check-in (e Indumentaria)</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">ðŸŸ¢ Check-in (e Indumentaria)</label>
                     <div id="checkinList" class="space-y-2 max-h-64 overflow-y-auto border rounded-lg p-3"><p class="text-xs text-gray-400">Cargando...</p></div>
                 </div>
             </div>
@@ -100,13 +100,13 @@
                     <h2 class="text-lg font-semibold text-gray-800">Cupos de Coordinadores <span id="quotaStageLabel" class="text-sm font-normal text-gray-500"></span></h2>
                     <button type="button" onclick="addQuotaRow()" class="text-blue-600 hover:text-blue-800 text-sm font-medium">+ Agregar coordinador</button>
                 </div>
-                <p class="text-xs text-gray-500">Asigna cupos a coordinadores por etapa. El cupo es informativo (no bloquea la asignación).</p>
+                <p class="text-xs text-gray-500">Asigna cupos a coordinadores por etapa. El cupo es informativo (no bloquea la asignaciÃ³n).</p>
                 <div id="quotaRows" class="space-y-3"></div>
             </div>
             <div id="toast" class="hidden fixed bottom-4 right-4 px-4 py-2 rounded-lg text-white"></div>
             <div class="flex flex-col-reverse sm:flex-row justify-end gap-3">
                 <a href="/admin/events/{{ event_id }}" class="px-4 py-2 border rounded-lg hover:bg-gray-50 text-center">Cancelar</a>
-                <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700">💾 Guardar Cambios</button>
+                <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700">ðŸ’¾ Guardar Cambios</button>
             </div>
         </form>
     </div>
@@ -143,7 +143,7 @@ function applyStageFilter(){
     document.querySelectorAll('#staffRows > div[data-stage], #quotaRows > div[data-stage]').forEach(row=>{
         row.classList.toggle('stage-hidden',row.dataset.stage!==st);
     });
-    const lbl='· Etapa: '+STAGE_LABELS[st];
+    const lbl='Â· Etapa: '+STAGE_LABELS[st];
     const n=document.getElementById('needsStageLabel'); if(n)n.textContent=lbl;
     const q=document.getElementById('quotaStageLabel'); if(q)q.textContent=lbl;
     updateTabCounts();
@@ -181,7 +181,7 @@ function addStaffRow(roleId='',qty=1,rate='',edu='',stage=''){
         <input type="number" class="staff-qty border rounded-lg px-3 py-2 text-sm" min="1" value="${qty}" placeholder="Cant.">
         <input type="number" class="staff-rate border rounded-lg px-3 py-2 text-sm" step="1" value="${rate||''}" placeholder="Costo/turno $">
         <select class="staff-edu border rounded-lg px-2 py-2 text-xs">${eduOpts}</select>
-        <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
+        <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">âœ•</button>`;
     div.appendChild(row);
     applyStageFilter();
 }
@@ -189,7 +189,7 @@ function addStaffRow(roleId='',qty=1,rate='',edu='',stage=''){
 let allStaffUsers = [];
 let addedOperators = [];
 // Usuarios del sistema pre-seleccionados (persiste entre re-renders).
-// Un `cb.checked=true` se perdería cuando renderStaffLists() regenere el HTML.
+// Un `cb.checked=true` se perderÃ­a cuando renderStaffLists() regenere el HTML.
 let selectedStaffIds = new Set();
 let lastSearchItems = [];
 let searchTimer = null;
@@ -209,17 +209,17 @@ async function loadCurrentStaffAssignments() {
         if (!res.ok) return;
         const staff = await res.json();
         staff.forEach(s => {
-            // Migración: staff legado con rol 'intendencia' se convierte a
+            // MigraciÃ³n: staff legado con rol 'intendencia' se convierte a
             // 'checkin' para no perder accesos (el backend solo guarda checkin).
             const effectiveRole = 'checkin';
             const isSystemUser = allStaffUsers.some(u => u.id === s.user_id);
             if (isSystemUser) {
                 // Registrar en el Set persistente: el atributo checked del
-                // checkbox se perdería cuando renderStaffLists() regenere el HTML.
+                // checkbox se perderÃ­a cuando renderStaffLists() regenere el HTML.
                 selectedStaffIds.add(s.user_id);
             } else {
                 // Operador-staff (no es usuario del sistema): se mantiene en
-                // addedOperators, que sí sobrevive los re-renders.
+                // addedOperators, que sÃ­ sobrevive los re-renders.
                 const exists = addedOperators.find(a => a.user_id === s.user_id && a.staffRole === effectiveRole);
                 if (!exists) {
                     addedOperators.push({
@@ -244,7 +244,7 @@ function onStaffCbChange(cb) {
 function renderStaffLists() {
     const render = (containerId, role) => {
         const container = document.getElementById(containerId);
-        // El rol 'intendencia' fue eliminado (fusión histórica en 'checkin').
+        // El rol 'intendencia' fue eliminado (fusiÃ³n histÃ³rica en 'checkin').
         const roleFilter = [role];
         const users = allStaffUsers.filter(u => roleFilter.includes(u.user_type));
         const ops = addedOperators.filter(o => o.staffRole === role);
@@ -267,7 +267,7 @@ function renderStaffLists() {
                     <span class="text-xs text-gray-400">${o.document_number}</span>
                     <span class="text-xs text-blue-600 font-semibold">Operador</span>
                 </label>
-                <button type="button" onclick="removeOperator('${o.user_id}','${o.staffRole}')" class="text-red-500 hover:text-red-700 text-xs" title="Quitar">✕</button>
+                <button type="button" onclick="removeOperator('${o.user_id}','${o.staffRole}')" class="text-red-500 hover:text-red-700 text-xs" title="Quitar">âœ•</button>
             </div>`
         ).join('');
         container.innerHTML = html;
@@ -325,7 +325,7 @@ function renderSearchDropdown() {
                 <span class="text-xs text-gray-400">${o.document_number}</span>
             </div>
             <div class="flex gap-2 ml-8">
-                <button type="button" onclick="toggleOperator('${o.user_id}','${safeName}','${o.document_number}','checkin')" class="text-xs px-2 py-1 rounded ${inCheckin ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-gray-100 hover:bg-gray-200'}">🟢 Check-in (e Indumentaria) ${inCheckin ? '✓' : ''}</button>
+                <button type="button" onclick="toggleOperator('${o.user_id}','${safeName}','${o.document_number}','checkin')" class="text-xs px-2 py-1 rounded ${inCheckin ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-gray-100 hover:bg-gray-200'}">ðŸŸ¢ Check-in (e Indumentaria) ${inCheckin ? 'âœ“' : ''}</button>
             </div>
         </div>`;
     }).join('');
@@ -441,7 +441,7 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
         await saveStaffAssignments();
         showToast('Evento actualizado','bg-green-500');
         setTimeout(()=>window.location.href='/admin/events/'+EVENT_ID,1000);
-    }catch(e){showToast('Error de conexión','bg-red-500');}
+    }catch(e){showToast('Error de conexiÃ³n','bg-red-500');}
 });
 
 function showToast(msg,cls){
@@ -477,10 +477,10 @@ function addQuotaRow(opId='',quota=5,legacyName='',stage=''){
     row.dataset.stage=st;
     row.title='Etapa: '+STAGE_LABELS[st];
     // Resolver preset:
-    //  - opId (FK) → buscar coordinador real en la lista y armar label.
-    //  - legacyName (sin FK, importado de Excel) → usar el nombre tal cual,
+    //  - opId (FK) â†’ buscar coordinador real en la lista y armar label.
+    //  - legacyName (sin FK, importado de Excel) â†’ usar el nombre tal cual,
     //    marcar visualmente como legacy. NO se hace matching con nadie.
-    //  - ninguno → fila nueva vacía.
+    //  - ninguno â†’ fila nueva vacÃ­a.
     let presetLabel='';
     let presetId='';
     let isLegacy=false;
@@ -488,7 +488,7 @@ function addQuotaRow(opId='',quota=5,legacyName='',stage=''){
         const o=coordinatorOperators.find(x=>(x.operator_id||x.id)===opId);
         if(o){
             presetId=opId;
-            presetLabel=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' · '+o.document_number:'');
+            presetLabel=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' Â· '+o.document_number:'');
         }
     } else if(legacyName){
         presetLabel=legacyName;
@@ -499,12 +499,12 @@ function addQuotaRow(opId='',quota=5,legacyName='',stage=''){
     row.innerHTML=`
         <div class="relative">
             ${legacyBadge}
-            <input type="text" class="quota-search border rounded-lg px-3 py-2 text-sm w-full ${legacyBorder}" placeholder="🔍 Buscar coordinador por nombre o cédula..." autocomplete="off" value="${presetLabel.replace(/"/g,'"')}" oninput="filterCoordinator(this,'${rowId}');this.closest('[data-row-id]').querySelector('.quota-op').value=''" onfocus="filterCoordinator(this,'${rowId}')">
+            <input type="text" class="quota-search border rounded-lg px-3 py-2 text-sm w-full ${legacyBorder}" placeholder="ðŸ” Buscar coordinador por nombre o cÃ©dula..." autocomplete="off" value="${presetLabel.replace(/"/g,'"')}" oninput="filterCoordinator(this,'${rowId}');this.closest('[data-row-id]').querySelector('.quota-op').value=''" onfocus="filterCoordinator(this,'${rowId}')">
             <input type="hidden" class="quota-op" value="${presetId}">
             <div class="quota-dropdown hidden absolute z-20 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-60 overflow-y-auto"></div>
         </div>
         <input type="number" class="quota-val border rounded-lg px-3 py-2 text-sm" min="0" value="${quota}" placeholder="Cupo">
-        <button type="button" onclick="this.closest('[data-row-id]').remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
+        <button type="button" onclick="this.closest('[data-row-id]').remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">âœ•</button>`;
     div.appendChild(row);
     applyStageFilter();
 }
@@ -522,7 +522,7 @@ function filterCoordinator(input,rowId){
     if(!results.length){dd.innerHTML='<p class="px-3 py-2 text-xs text-gray-400">Sin resultados</p>';dd.classList.remove('hidden');return}
     dd.innerHTML=results.map(o=>{
         const oid=o.operator_id||o.id;
-        const label=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' · '+o.document_number:'');
+        const label=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' Â· '+o.document_number:'');
         const safe=label.replace(/'/g,"\\'").replace(/"/g,'"');
         return `<button type="button" onclick="pickCoordinator('${rowId}','${oid}','${safe}')" class="w-full text-left px-3 py-2 hover:bg-amber-50 text-sm border-b last:border-0">${label}</button>`;
     }).join('');
@@ -553,7 +553,7 @@ function collectQuotas(){
             out.push({operator_id:opId,quota:val,stage});
         } else if(name && val>=0){
             // Coordinador legacy (texto libre, sin FK). Se conserva tal cual,
-            // no se hace matching con ningún operador.
+            // no se hace matching con ningÃºn operador.
             out.push({coordinator_name:name,quota:val,stage});
         }
     });

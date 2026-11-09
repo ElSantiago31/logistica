@@ -1,12 +1,12 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Operadores - Logística Admin</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <title>Operadores - LogÃ­stica Admin</title>
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 <style>
         .toast { animation: slideIn 0.3s ease-out; }
         @keyframes slideIn { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -36,7 +36,7 @@
                 <div class="flex gap-1 bg-gray-100 rounded-lg p-1">
                     <button onclick="switchTab('active')" id="tabActive" class="px-4 py-1.5 rounded-md text-sm font-medium bg-primary-600 text-white transition">Activos</button>
                     <button onclick="switchTab('inactive')" id="tabInactive" class="px-4 py-1.5 rounded-md text-sm font-medium text-gray-600 hover:bg-gray-200 transition">Inactivos / Bloqueados</button>
-                    <button onclick="switchTab('pending')" id="tabPending" class="px-4 py-1.5 rounded-md text-sm font-medium text-gray-600 hover:bg-gray-200 transition">⏳ Pendientes (<span id="pendingTabCount">0</span>)</button>
+                    <button onclick="switchTab('pending')" id="tabPending" class="px-4 py-1.5 rounded-md text-sm font-medium text-gray-600 hover:bg-gray-200 transition">â³ Pendientes (<span id="pendingTabCount">0</span>)</button>
                 </div>
                 <span id="totalCount" class="text-sm text-gray-500"></span>
             </div>
@@ -77,7 +77,7 @@
                 searchInput.disabled = true;
                 searchInput.value = '';
                 searchInput.classList.add('opacity-50', 'cursor-not-allowed');
-                searchInput.placeholder = 'Búsqueda no disponible en Pendientes';
+                searchInput.placeholder = 'BÃºsqueda no disponible en Pendientes';
                 loadPendingOperators();
             } else {
                 searchInput.disabled = false;
@@ -132,9 +132,9 @@
                 const tp = Math.ceil(data.total / pageSize);
                 let ph = '';
                 if (tp > 1) {
-                    if (currentPage > 0) ph += '<button onclick="goPage('+(currentPage-1)+')" class="px-3 py-1 rounded bg-white border hover:bg-gray-50">← Anterior</button>';
-                    ph += '<span class="px-3 py-1 text-sm text-gray-600">Página '+(currentPage+1)+' de '+tp+'</span>';
-                    if (currentPage < tp-1) ph += '<button onclick="goPage('+(currentPage+1)+')" class="px-3 py-1 rounded bg-white border hover:bg-gray-50">Siguiente →</button>';
+                    if (currentPage > 0) ph += '<button onclick="goPage('+(currentPage-1)+')" class="px-3 py-1 rounded bg-white border hover:bg-gray-50">â† Anterior</button>';
+                    ph += '<span class="px-3 py-1 text-sm text-gray-600">PÃ¡gina '+(currentPage+1)+' de '+tp+'</span>';
+                    if (currentPage < tp-1) ph += '<button onclick="goPage('+(currentPage+1)+')" class="px-3 py-1 rounded bg-white border hover:bg-gray-50">Siguiente â†’</button>';
                 }
                 document.getElementById('pagination').innerHTML = ph;
             } catch(e) { console.error(e); }
@@ -143,10 +143,10 @@
         function rutBadge(op) {
             if (op.has_rut) return '';
             if (op.rut_days_remaining !== null && op.rut_days_remaining !== undefined) {
-                if (op.rut_days_remaining > 0) return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-orange-100 text-orange-700" title="Días restantes para subir el RUT">⏳ RUT: '+op.rut_days_remaining+'d</span>';
-                return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white" title="Sin RUT y plazo vencido: no asignable a eventos">🚫 RUT vencido</span>';
+                if (op.rut_days_remaining > 0) return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-orange-100 text-orange-700" title="DÃ­as restantes para subir el RUT">â³ RUT: '+op.rut_days_remaining+'d</span>';
+                return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white" title="Sin RUT y plazo vencido: no asignable a eventos">ðŸš« RUT vencido</span>';
             }
-            return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-600" title="Sin RUT cargado">📄 Sin RUT</span>';
+            return ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-600" title="Sin RUT cargado">ðŸ“„ Sin RUT</span>';
         }
 
         function renderCards(container, items) {
@@ -159,7 +159,7 @@
                 const statusBadge = (op.is_active && !op.is_banned)
                     ? '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">Activo</span>'
                     : '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">Bloqueado</span>';
-                const banBadge = op.is_banned ? ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white">🚫 Vetado</span>' : '';
+                const banBadge = op.is_banned ? ' <span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white">ðŸš« Vetado</span>' : '';
                 const docDisplay = (op.document_type||'')+' '+(op.document_number||'-');
                 const blocked = !op.is_active || op.is_banned;
 
@@ -167,7 +167,7 @@
                 html += avatar;
                 html += '<div class="flex-1 min-w-0">';
                 html += '<div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-semibold text-gray-900 truncate">'+name.trim()+'</span>'+statusBadge+banBadge+rutBadge(op)+'</div>';
-                html += '<div class="text-xs text-gray-500 truncate">'+docDisplay+' · '+(op.phone||'-')+' · '+(op.city||'-')+'</div>';
+                html += '<div class="text-xs text-gray-500 truncate">'+docDisplay+' Â· '+(op.phone||'-')+' Â· '+(op.city||'-')+'</div>';
                 html += '</div>';
                 html += '<svg class="w-5 h-5 text-gray-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>';
                 html += '</div>';
@@ -177,14 +177,14 @@
         }
 
         function renderTable(container, items) {
-            let html = '<table class="w-full"><thead class="bg-gray-50"><tr><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Foto</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nombre</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Documento</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Teléfono</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Ciudad</th><th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Estado</th><th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Acciones</th></tr></thead><tbody class="divide-y divide-gray-200">';
+            let html = '<table class="w-full"><thead class="bg-gray-50"><tr><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Foto</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nombre</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Documento</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">TelÃ©fono</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Ciudad</th><th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Estado</th><th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Acciones</th></tr></thead><tbody class="divide-y divide-gray-200">';
             items.forEach(op => {
                 const name = (op.first_name||'')+' '+(op.last_name||'');
                 const avatar = op.photo_thumbnail_path ? '<img src="'+op.photo_thumbnail_path+'" class="w-9 h-9 rounded-full object-cover border-2 border-gray-200">' : '<div class="w-9 h-9 rounded-full bg-primary-200 flex items-center justify-center text-primary-700 font-bold text-sm">'+(op.first_name?op.first_name[0]:'')+(op.last_name?op.last_name[0]:'')+'</div>';
                 const statusBadge = (op.is_active && !op.is_banned) ? '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">Activo</span>' : '<span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">Bloqueado</span>';
-                const banBadge = op.is_banned ? '<br><span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white">🚫 Vetado</span>' : '';
+                const banBadge = op.is_banned ? '<br><span class="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white">ðŸš« Vetado</span>' : '';
                 const docDisplay = (op.document_type||'')+' '+(op.document_number||'-');
-                html += '<tr id="row-'+op.id+'" class="hover:bg-gray-50 '+(op.is_active && !op.is_banned?'':'bg-red-50/50')+'"><td class="px-4 py-3">'+avatar+'</td><td class="px-4 py-3 text-sm font-medium text-gray-900">'+name.trim()+'</td><td class="px-4 py-3 text-sm text-gray-500">'+docDisplay+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.phone||'-')+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.city||'-')+'</td><td class="px-4 py-3 text-center">'+statusBadge+banBadge+rutBadge(op)+'</td><td class="px-4 py-3 text-center space-x-1"><button onclick="viewOp(\''+op.id+'\')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs transition">👁 Ver</button>'+(op.is_active && !op.is_banned ? '<button onclick="deleteOp(\''+op.id+'\',\''+name.trim().replace(/'/g,"\\'")+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs transition">🗑</button>' : '')+'</td></tr>';
+                html += '<tr id="row-'+op.id+'" class="hover:bg-gray-50 '+(op.is_active && !op.is_banned?'':'bg-red-50/50')+'"><td class="px-4 py-3">'+avatar+'</td><td class="px-4 py-3 text-sm font-medium text-gray-900">'+name.trim()+'</td><td class="px-4 py-3 text-sm text-gray-500">'+docDisplay+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.phone||'-')+'</td><td class="px-4 py-3 text-sm text-gray-500">'+(op.city||'-')+'</td><td class="px-4 py-3 text-center">'+statusBadge+banBadge+rutBadge(op)+'</td><td class="px-4 py-3 text-center space-x-1"><button onclick="viewOp(\''+op.id+'\')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs transition">ðŸ‘ Ver</button>'+(op.is_active && !op.is_banned ? '<button onclick="deleteOp(\''+op.id+'\',\''+name.trim().replace(/'/g,"\\'")+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs transition">ðŸ—‘</button>' : '')+'</td></tr>';
             });
             html += '</tbody></table>';
             container.innerHTML = html;
@@ -198,7 +198,7 @@
         function viewOp(id) { window.location.href = '/admin/operator/'+id; }
 
         async function deleteOp(id, name) {
-            if (!confirm('¿Eliminar al operador "'+name+'"?\n\nEsta acción desactivará su cuenta.')) return;
+            if (!confirm('Â¿Eliminar al operador "'+name+'"?\n\nEsta acciÃ³n desactivarÃ¡ su cuenta.')) return;
             try {
                 const r = await fetch('/api/operators/'+id, { method: 'DELETE', headers: getAuthHeaders() });
                 if (r.ok || r.status === 204) {
@@ -208,12 +208,12 @@
                 } else {
                     showToast('Error al eliminar', 'error');
                 }
-            } catch(e) { showToast('Error de conexión', 'error'); }
+            } catch(e) { showToast('Error de conexiÃ³n', 'error'); }
         }
 
         async function adminLogout() { localStorage.clear(); window.location.href = '/admin/login'; }
 
-        // ===== Pestaña Pendientes (aprobación de operadores) =====
+        // ===== PestaÃ±a Pendientes (aprobaciÃ³n de operadores) =====
         const PENDING_PER_PAGE = 5;
         let pendingAllItems = [];
         let pendingCurrentPage = 1;
@@ -250,7 +250,7 @@
         function renderPendingPage() {
             const container = document.getElementById('operatorsTable');
             if (!pendingAllItems.length) {
-                container.innerHTML = '<div class="p-8 text-center text-gray-400">No hay solicitudes pendientes 🎉</div>';
+                container.innerHTML = '<div class="p-8 text-center text-gray-400">No hay solicitudes pendientes ðŸŽ‰</div>';
                 return;
             }
             const totalPages = Math.ceil(pendingAllItems.length / PENDING_PER_PAGE);
@@ -263,10 +263,10 @@
                     ? '<img src="'+p.photo_thumbnail_path+'" class="w-12 h-12 rounded-full object-cover border-2 border-gray-200">'
                     : '<div class="w-12 h-12 rounded-full bg-primary-200 flex items-center justify-center text-primary-700 font-bold">'+(p.full_name||'?').charAt(0)+'</div>';
                 const docLinks = [];
-                if (p.rut_path) docLinks.push('<a href="'+p.rut_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">📄 RUT</a>');
-                if (p.id_document_front_path) docLinks.push('<a href="'+p.id_document_front_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">🪪 Cédula (frente)</a>');
-                if (p.id_document_back_path) docLinks.push('<a href="'+p.id_document_back_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">🪪 Cédula (dorso)</a>');
-                if (p.photo_thumbnail_path) docLinks.push('<a href="'+p.photo_thumbnail_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">📷 Foto</a>');
+                if (p.rut_path) docLinks.push('<a href="'+p.rut_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">ðŸ“„ RUT</a>');
+                if (p.id_document_front_path) docLinks.push('<a href="'+p.id_document_front_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">ðŸªª CÃ©dula (frente)</a>');
+                if (p.id_document_back_path) docLinks.push('<a href="'+p.id_document_back_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">ðŸªª CÃ©dula (dorso)</a>');
+                if (p.photo_thumbnail_path) docLinks.push('<a href="'+p.photo_thumbnail_path+'" target="_blank" class="text-xs text-blue-600 hover:underline font-medium">ðŸ“· Foto</a>');
                 const docsHtml = docLinks.length ? '<div class="flex gap-3 mt-1 flex-wrap">'+docLinks.join('')+'</div>' : '<div class="text-xs text-gray-400 mt-1">Sin documentos adjuntos</div>';
                 const created = p.created_at ? new Date(p.created_at.replace(' ', 'T')).toLocaleDateString('es-CO') : '-';
 
@@ -274,24 +274,24 @@
                 html += avatar;
                 html += '<div class="flex-1 min-w-0">';
                 html += '<div class="text-sm font-semibold text-gray-900">'+(p.full_name||'-')+'</div>';
-                html += '<div class="text-xs text-gray-500">'+(p.document_type||'')+' '+(p.document_number||'-')+' · '+(p.email||'-')+' · '+(p.phone||'-')+'</div>';
+                html += '<div class="text-xs text-gray-500">'+(p.document_type||'')+' '+(p.document_number||'-')+' Â· '+(p.email||'-')+' Â· '+(p.phone||'-')+'</div>';
                 html += docsHtml;
                 html += '<div class="text-xs text-gray-400 mt-1">Solicitado: '+created+'</div>';
                 html += '</div>';
                 html += '<div class="flex flex-col sm:flex-row gap-2 flex-shrink-0">';
-                html += '<button onclick="approveOperator(\''+p.user_id+'\')" class="bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">✅ Aprobar</button>';
-                html += '<button onclick="rejectOperator(\''+p.user_id+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">❌ Rechazar</button>';
+                html += '<button onclick="approveOperator(\''+p.user_id+'\')" class="bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">âœ… Aprobar</button>';
+                html += '<button onclick="rejectOperator(\''+p.user_id+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">âŒ Rechazar</button>';
                 html += '</div>';
                 html += '</div>';
             });
             html += '</div>';
 
-            // Paginación client-side
+            // PaginaciÃ³n client-side
             if (totalPages > 1) {
                 html += '<div class="px-6 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-between">';
-                html += '<button onclick="changePendingPage(-1)" '+(pendingCurrentPage<=1?'disabled':'')+' class="text-xs px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-gray-600">← Anterior</button>';
-                html += '<span class="text-xs text-gray-500 font-medium">Página '+pendingCurrentPage+' de '+totalPages+' ('+pendingAllItems.length+' solicitudes)</span>';
-                html += '<button onclick="changePendingPage(1)" '+(pendingCurrentPage>=totalPages?'disabled':'')+' class="text-xs px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-gray-600">Siguiente →</button>';
+                html += '<button onclick="changePendingPage(-1)" '+(pendingCurrentPage<=1?'disabled':'')+' class="text-xs px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-gray-600">â† Anterior</button>';
+                html += '<span class="text-xs text-gray-500 font-medium">PÃ¡gina '+pendingCurrentPage+' de '+totalPages+' ('+pendingAllItems.length+' solicitudes)</span>';
+                html += '<button onclick="changePendingPage(1)" '+(pendingCurrentPage>=totalPages?'disabled':'')+' class="text-xs px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-gray-600">Siguiente â†’</button>';
                 html += '</div>';
             }
 
@@ -305,13 +305,13 @@
         }
 
         async function approveOperator(userId) {
-            if (!confirm('¿Aprobar este operador? Podrá iniciar sesión inmediatamente.')) return;
+            if (!confirm('Â¿Aprobar este operador? PodrÃ¡ iniciar sesiÃ³n inmediatamente.')) return;
             try {
                 const r = await fetch('/api/operators/'+userId+'/approve', { method: 'POST', headers: getAuthHeaders() });
                 if (r.status===401||r.status===403) { localStorage.clear(); window.location.href='/admin/login'; return; }
                 if (r.ok) { showToast('Operador aprobado', 'success'); loadPendingOperators(); }
                 else { const e = await r.json(); showToast(e.detail||'Error', 'error'); }
-            } catch(e) { showToast('Error de conexión', 'error'); }
+            } catch(e) { showToast('Error de conexiÃ³n', 'error'); }
         }
 
         async function rejectOperator(userId) {
@@ -326,7 +326,7 @@
                 if (r.status===401||r.status===403) { localStorage.clear(); window.location.href='/admin/login'; return; }
                 if (r.ok) { showToast('Operador rechazado', 'success'); loadPendingOperators(); }
                 else { const e = await r.json(); showToast(e.detail||'Error', 'error'); }
-            } catch(e) { showToast('Error de conexión', 'error'); }
+            } catch(e) { showToast('Error de conexiÃ³n', 'error'); }
         }
 
         loadOperators();

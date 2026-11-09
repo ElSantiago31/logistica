@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Eventos - Gerencia 360</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
 </head>
 <body class="bg-gray-50 min-h-screen">
     {% include "gerencia/_gerencia_nav.html" %}
@@ -13,10 +13,10 @@
     <div class="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 sm:mb-6">
             <div>
-                <h1 class="text-xl sm:text-2xl font-bold text-gray-800">Eventos — Vista Gerencia</h1>
+                <h1 class="text-xl sm:text-2xl font-bold text-gray-800">Eventos â€” Vista Gerencia</h1>
                 <p class="text-sm text-gray-500 mt-1">Monitoreo en tiempo real del avance de check-in</p>
             </div>
-            <button onclick="loadEvents()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white" style="background:#785631">↻ Actualizar</button>
+            <button onclick="loadEvents()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white" style="background:#785631">â†» Actualizar</button>
         </div>
 
         <div class="bg-white rounded-xl shadow-lg overflow-hidden">
@@ -25,7 +25,7 @@
                     <tr>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Evento</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fecha</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Ubicación</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">UbicaciÃ³n</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Estado</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Avance check-in</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase"></th>
@@ -37,11 +37,11 @@
             <div id="pagination" class="hidden flex items-center justify-between px-4 py-3 border-t border-gray-200">
                 <p id="pageInfo" class="text-xs text-gray-500"></p>
                 <div class="flex items-center gap-1">
-                    <button id="btnFirst" onclick="goPage(1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-40">«</button>
-                    <button id="btnPrev" onclick="goPage(state.page - 1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40" style="background:#785631">‹ Anterior</button>
+                    <button id="btnFirst" onclick="goPage(1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-40">Â«</button>
+                    <button id="btnPrev" onclick="goPage(state.page - 1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40" style="background:#785631">â€¹ Anterior</button>
                     <span id="pageNumbers" class="flex items-center gap-1"></span>
-                    <button id="btnNext" onclick="goPage(state.page + 1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40" style="background:#785631">Siguiente ›</button>
-                    <button id="btnLast" onclick="goPage(state.totalPages)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-40">»</button>
+                    <button id="btnNext" onclick="goPage(state.page + 1)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40" style="background:#785631">Siguiente â€º</button>
+                    <button id="btnLast" onclick="goPage(state.totalPages)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 disabled:opacity-40">Â»</button>
                 </div>
             </div>
         </div>
@@ -66,7 +66,7 @@
         };
 
         function fmtDate(iso) {
-            if (!iso) return '—';
+            if (!iso) return 'â€”';
             const d = new Date(iso);
             return d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
         }
@@ -91,12 +91,12 @@
             if (state.totalPages <= 1) { pg.classList.add('hidden'); pg.classList.remove('flex'); return; }
             pg.classList.remove('hidden'); pg.classList.add('flex');
             document.getElementById('pageInfo').textContent =
-                `${state.total} eventos · página ${state.page} de ${state.totalPages}`;
+                `${state.total} eventos Â· pÃ¡gina ${state.page} de ${state.totalPages}`;
             document.getElementById('btnFirst').disabled = state.page === 1;
             document.getElementById('btnPrev').disabled = state.page === 1;
             document.getElementById('btnNext').disabled = state.page === state.totalPages;
             document.getElementById('btnLast').disabled = state.page === state.totalPages;
-            // Números de página: ventana de 5 alrededor de la actual
+            // NÃºmeros de pÃ¡gina: ventana de 5 alrededor de la actual
             const nums = [];
             let start = Math.max(1, state.page - 2);
             let end = Math.min(state.totalPages, start + 4);
@@ -130,7 +130,7 @@
                     return `<tr class="hover:bg-gray-50">
                         <td class="px-4 py-3 text-sm font-semibold text-gray-800">${ev.name}</td>
                         <td class="px-4 py-3 text-sm text-gray-600">${fmtDate(ev.start_date)}</td>
-                        <td class="px-4 py-3 text-sm text-gray-600">${ev.location || '—'}</td>
+                        <td class="px-4 py-3 text-sm text-gray-600">${ev.location || 'â€”'}</td>
                         <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-semibold ${cls}">${label}</span></td>
                         <td class="px-4 py-3">${bar(pct)}<span class="text-xs font-semibold text-gray-700">${ev.checked_in}/${denom}</span></td>
                         <td class="px-4 py-3 text-right">
@@ -142,7 +142,7 @@
             } catch (e) {
                 console.error(e);
                 document.getElementById('eventsTable').innerHTML =
-                    '<tr><td colspan="6" class="px-4 py-6 text-center text-red-600 text-sm">⚠ Error al cargar eventos: ' + e.message + '</td></tr>';
+                    '<tr><td colspan="6" class="px-4 py-6 text-center text-red-600 text-sm">âš  Error al cargar eventos: ' + e.message + '</td></tr>';
             }
         }
         loadEvents();

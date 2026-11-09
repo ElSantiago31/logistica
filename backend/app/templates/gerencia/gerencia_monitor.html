@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Monitoreo 360 - Gerencia</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
     <style>
         .ring-bg { stroke: #e5e7eb; }
         .ring-fg { transition: stroke-dashoffset .6s ease; stroke-linecap: round; }
@@ -17,8 +17,8 @@
     <div class="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 sm:mb-6">
             <div>
-                <a href="/gerencia" class="text-sm text-gray-500 hover:underline">← Eventos</a>
-                <h1 id="evName" class="text-xl sm:text-2xl font-bold text-gray-800 mt-1">Cargando…</h1>
+                <a href="/gerencia" class="text-sm text-gray-500 hover:underline">â† Eventos</a>
+                <h1 id="evName" class="text-xl sm:text-2xl font-bold text-gray-800 mt-1">Cargandoâ€¦</h1>
                 <p id="evMeta" class="text-sm text-gray-500 mt-1"></p>
             </div>
             <div class="text-right">
@@ -70,7 +70,7 @@
         }
 
         function fmtTime(iso) {
-            if (!iso) return '—';
+            if (!iso) return 'â€”';
             return new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         }
 
@@ -107,7 +107,7 @@
                 document.getElementById('evMeta').textContent = [
                     d.event.client_name, d.event.location,
                     d.event.start_date ? new Date(d.event.start_date).toLocaleDateString('es-CO') : null,
-                ].filter(Boolean).join(' · ');
+                ].filter(Boolean).join(' Â· ');
                 document.getElementById('updatedAt').textContent = 'Actualizado: ' + fmtTime(d.updated_at);
 
                 // Selector de etapa (los anillos y tablas responden a la etapa)
@@ -135,13 +135,13 @@
                         </svg>
                         <p class="text-base font-bold text-gray-800 mt-1">${r.checked_in}<span class="text-xs text-gray-400">/${r.needed}</span></p>
                         <p class="text-xs text-gray-600 font-semibold truncate" title="${r.role_name}">${r.role_name}</p>
-                        <p class="text-[10px] text-gray-400">${r.confirmed} conf · ${r.stage}</p>
+                        <p class="text-[10px] text-gray-400">${r.confirmed} conf Â· ${r.stage}</p>
                     </div>`;
                 }).join('') || '<p class="text-sm text-gray-400 col-span-full text-center py-3">Sin roles en el plan de personal</p>';
             } catch (e) {
                 console.error(e);
-                document.getElementById('evName').textContent = '⚠ Error al cargar datos';
-                document.getElementById('evMeta').textContent = 'Revisa tu conexión o sesión: ' + e.message;
+                document.getElementById('evName').textContent = 'âš  Error al cargar datos';
+                document.getElementById('evMeta').textContent = 'Revisa tu conexiÃ³n o sesiÃ³n: ' + e.message;
             }
         }
 

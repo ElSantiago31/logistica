@@ -1,12 +1,12 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/jpeg" href="/static/frontend/logo.jpeg">
     <link rel="apple-touch-icon" href="/static/frontend/logo.jpeg">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Crear Evento - Logística Admin</title>
-    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20260916">
+    <title>Crear Evento - LogÃ­stica Admin</title>
+    <link rel="stylesheet" href="/static/frontend/tailwind.css?v=20261108">
     <style>.stage-hidden{display:none!important}</style>
 </head>
 <body class="bg-gray-50 min-h-screen">
@@ -15,19 +15,19 @@
 
     <div class="max-w-3xl mx-auto px-4 py-6">
         <div class="flex items-center gap-3 mb-6">
-            <a href="/admin/events" class="text-gray-600 hover:text-gray-900 text-sm">← Eventos</a>
+            <a href="/admin/events" class="text-gray-600 hover:text-gray-900 text-sm">â† Eventos</a>
             <h1 class="text-xl font-bold text-gray-800">Crear Evento</h1>
         </div>
         <form id="eventForm" class="space-y-6">
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
-                <h2 class="text-lg font-semibold text-gray-800">Información del Evento</h2>
+                <h2 class="text-lg font-semibold text-gray-800">InformaciÃ³n del Evento</h2>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div class="md:col-span-2">
                         <label class="block text-sm font-medium text-gray-700 mb-1">Nombre del Evento *</label>
                         <input type="text" id="name" required class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Ubicación *</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">UbicaciÃ³n *</label>
                         <input type="text" id="location" required class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
@@ -47,26 +47,26 @@
                         <input type="text" id="client_name" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Teléfono Cliente</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">TelÃ©fono Cliente</label>
                         <input type="text" id="client_phone" class="w-full border rounded-lg px-3 py-2">
                     </div>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">DescripciÃ³n</label>
                     <textarea id="description" rows="3" class="w-full border rounded-lg px-3 py-2"></textarea>
                 </div>
             </div>
-            <!-- Staff System Assignments (checkin — incluye gestión de indumentaria) -->
+            <!-- Staff System Assignments (checkin â€” incluye gestiÃ³n de indumentaria) -->
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h2 class="text-lg font-semibold text-gray-800">Personal del Sistema</h2>
-                <p class="text-xs text-gray-500">Asigna qué usuarios de Check-in pueden ver este evento. El rol de Check-in también gestiona la indumentaria de los operadores. También puedes buscar y agregar operadores.</p>
+                <p class="text-xs text-gray-500">Asigna quÃ© usuarios de Check-in pueden ver este evento. El rol de Check-in tambiÃ©n gestiona la indumentaria de los operadores. TambiÃ©n puedes buscar y agregar operadores.</p>
                 <div class="relative mb-3">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">🔍 Buscar operador para asignar como staff</label>
-                    <input type="text" id="opSearchInput" placeholder="Escribe nombre o cédula (mín. 2 caracteres)..." class="w-full border rounded-lg px-3 py-2 text-sm" autocomplete="off">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">ðŸ” Buscar operador para asignar como staff</label>
+                    <input type="text" id="opSearchInput" placeholder="Escribe nombre o cÃ©dula (mÃ­n. 2 caracteres)..." class="w-full border rounded-lg px-3 py-2 text-sm" autocomplete="off">
                     <div id="opSearchResults" class="hidden absolute z-20 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-72 overflow-y-auto"></div>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">🟢 Check-in (e Indumentaria)</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">ðŸŸ¢ Check-in (e Indumentaria)</label>
                     <div id="checkinList" class="space-y-2 max-h-64 overflow-y-auto border rounded-lg p-3"><p class="text-xs text-gray-400">Cargando...</p></div>
                 </div>
             </div>
@@ -94,7 +94,7 @@
                     <h2 class="text-lg font-semibold text-gray-800">Cupos de Coordinadores <span id="quotaStageLabel" class="text-sm font-normal text-gray-500"></span></h2>
                     <button type="button" onclick="addQuotaRow()" class="text-blue-600 hover:text-blue-800 text-sm font-medium">+ Agregar coordinador</button>
                 </div>
-                <p class="text-xs text-gray-500">Asigna cupos a coordinadores por etapa. El cupo es informativo (no bloquea la asignación). El coordinador podrá admitir operadores hasta su cupo desde su panel.</p>
+                <p class="text-xs text-gray-500">Asigna cupos a coordinadores por etapa. El cupo es informativo (no bloquea la asignaciÃ³n). El coordinador podrÃ¡ admitir operadores hasta su cupo desde su panel.</p>
                 <div id="quotaRows" class="space-y-3"></div>
             </div>
             <div id="toast" class="hidden fixed bottom-4 right-4 px-4 py-2 rounded-lg text-white"></div>
@@ -153,7 +153,7 @@ document.querySelectorAll('#stageTabs .stage-tab').forEach(b=>{
     b.addEventListener('click',()=>switchStage(b.dataset.stage));
 });
 let allStaffUsers=[];
-let addedOperators=[]; // operadores asignados vía buscador: {user_id, full_name, document_number, staffRole}
+let addedOperators=[]; // operadores asignados vÃ­a buscador: {user_id, full_name, document_number, staffRole}
 let lastSearchItems=[];
 let searchTimer=null;
 async function loadRoles(){
@@ -173,7 +173,7 @@ async function loadStaffUsers(){
 function renderStaffLists(){
     const render=(containerId,role)=>{
         const container=document.getElementById(containerId);
-        // El rol 'intendencia' fue eliminado (fusión histórica en 'checkin').
+        // El rol 'intendencia' fue eliminado (fusiÃ³n histÃ³rica en 'checkin').
         const roleFilter = [role];
         const users=allStaffUsers.filter(u=>roleFilter.includes(u.user_type));
         const ops=addedOperators.filter(o=>o.staffRole===role);
@@ -190,12 +190,12 @@ function renderStaffLists(){
                 <input type="checkbox" value="${o.user_id}" class="staff-cb rounded" checked>
                 <span>${o.full_name}</span>
                 <span class="text-xs text-gray-400">${o.document_number}</span>
-                <span class="text-xs px-1.5 py-0.5 rounded bg-amber-200 text-amber-800 font-medium">👤 Operador</span>
-                <button type="button" onclick="removeOperator('${o.user_id}','${role}')" class="text-red-500 hover:text-red-700 ml-auto font-bold">✕</button>
+                <span class="text-xs px-1.5 py-0.5 rounded bg-amber-200 text-amber-800 font-medium">ðŸ‘¤ Operador</span>
+                <button type="button" onclick="removeOperator('${o.user_id}','${role}')" class="text-red-500 hover:text-red-700 ml-auto font-bold">âœ•</button>
             </label>`;
         });
         if(!users.length && !ops.length){
-            html='<p class="text-xs text-gray-400">No hay usuarios checkin. Créalos en Superadmin o busca un operador arriba.</p>';
+            html='<p class="text-xs text-gray-400">No hay usuarios checkin. CrÃ©alos en Superadmin o busca un operador arriba.</p>';
         }
         container.innerHTML=html;
     };
@@ -222,7 +222,7 @@ function renderSearchDropdown(){
     box.innerHTML=lastSearchItems.map(o=>{
         const inCheckin=addedOperators.find(a=>a.user_id===o.user_id&&a.staffRole==='checkin');
         const safeName=o.full_name.replace(/'/g,"\\'");
-        const photoHtml=o.photo?`<img src="${o.photo}" class="w-6 h-6 rounded-full object-cover">`:'<div class="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs">👤</div>';
+        const photoHtml=o.photo?`<img src="${o.photo}" class="w-6 h-6 rounded-full object-cover">`:'<div class="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs">ðŸ‘¤</div>';
         return `<div class="px-3 py-2 border-b last:border-0">
             <div class="flex items-center gap-2 mb-1">
                 ${photoHtml}
@@ -230,7 +230,7 @@ function renderSearchDropdown(){
                 <span class="text-xs text-gray-400">${o.document_number}</span>
             </div>
             <div class="flex gap-2 ml-8">
-                <button type="button" onclick="toggleOperator('${o.user_id}','${safeName}','${o.document_number}','checkin')" class="text-xs px-2 py-1 rounded ${inCheckin?'bg-green-100 text-green-700 border border-green-300':'bg-gray-100 hover:bg-gray-200'}">🟢 Check-in (e Indumentaria) ${inCheckin?'✓':''}</button>
+                <button type="button" onclick="toggleOperator('${o.user_id}','${safeName}','${o.document_number}','checkin')" class="text-xs px-2 py-1 rounded ${inCheckin?'bg-green-100 text-green-700 border border-green-300':'bg-gray-100 hover:bg-gray-200'}">ðŸŸ¢ Check-in (e Indumentaria) ${inCheckin?'âœ“':''}</button>
             </div>
         </div>`;
     }).join('');
@@ -280,7 +280,7 @@ function addStaffRow(){
         <input type="number" class="staff-qty border rounded-lg px-3 py-2 text-sm" min="1" value="1" placeholder="Cant.">
         <input type="number" class="staff-rate border rounded-lg px-3 py-2 text-sm" step="1" placeholder="Pago/turno operador $">
         <select class="staff-edu border rounded-lg px-2 py-2 text-xs">${eduOpts}</select>
-        <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
+        <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">âœ•</button>`;
     div.appendChild(row);
     applyStageFilter();
 }
@@ -319,7 +319,7 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
             setTimeout(()=>{window.location.href='/admin/events/'+ev.id;},800);
         }
         else{const err=await res.json();showToast(err.detail||'Error al crear evento','bg-red-500');}
-    }catch(e){showToast('Error de conexión','bg-red-500');}
+    }catch(e){showToast('Error de conexiÃ³n','bg-red-500');}
 });
 function showToast(msg,cls){
     const t=document.getElementById('toast');
@@ -365,12 +365,12 @@ function addQuotaRow(){
     row.title='Etapa: '+STAGE_LABELS[st];
     row.innerHTML=`
         <div class="relative">
-            <input type="text" class="quota-search border rounded-lg px-3 py-2 text-sm w-full" placeholder="🔍 Buscar coordinador por nombre o cédula..." autocomplete="off" oninput="filterCoordinator(this,'${rowId}')" onfocus="filterCoordinator(this,'${rowId}')">
+            <input type="text" class="quota-search border rounded-lg px-3 py-2 text-sm w-full" placeholder="ðŸ” Buscar coordinador por nombre o cÃ©dula..." autocomplete="off" oninput="filterCoordinator(this,'${rowId}')" onfocus="filterCoordinator(this,'${rowId}')">
             <input type="hidden" class="quota-op" value="">
             <div class="quota-dropdown hidden absolute z-20 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-60 overflow-y-auto"></div>
         </div>
         <input type="number" class="quota-val border rounded-lg px-3 py-2 text-sm" min="0" value="5" placeholder="Cupo">
-        <button type="button" onclick="this.closest('[data-row-id]').remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
+        <button type="button" onclick="this.closest('[data-row-id]').remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">âœ•</button>`;
     div.appendChild(row);
     applyStageFilter();
 }
@@ -388,7 +388,7 @@ function filterCoordinator(input,rowId){
     if(!results.length){dd.innerHTML='<p class="px-3 py-2 text-xs text-gray-400">Sin resultados</p>';dd.classList.remove('hidden');return}
     dd.innerHTML=results.map(o=>{
         const oid=o.operator_id||o.id;
-        const label=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' · '+o.document_number:'');
+        const label=(o.full_name||o.name||'').toUpperCase()+(o.document_number?' Â· '+o.document_number:'');
         const safe=label.replace(/'/g,"\\'").replace(/"/g,'"');
         return `<button type="button" onclick="pickCoordinator('${rowId}','${oid}','${safe}')" class="w-full text-left px-3 py-2 hover:bg-amber-50 text-sm border-b last:border-0">${label}</button>`;
     }).join('');
