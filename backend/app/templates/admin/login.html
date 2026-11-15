@@ -45,6 +45,14 @@
                 <p class="mt-1 text-sm">Panel de Administración</p>
             </div>
 
+            <!-- Aviso: sesión cerrada por login en otro dispositivo -->
+            <div id="session-replaced-notice" class="hidden" style="background:#7f1d1d;color:#fff;padding:0.75rem 1rem;border-radius:8px;margin-bottom:1.25rem;font-size:0.9rem;">
+                Tu sesión se cerró porque iniciaste sesión en otro dispositivo.
+            </div>
+            <script>
+                (function(){try{if(new URLSearchParams(window.location.search).get('reason')==='otro-dispositivo'){var n=document.getElementById('session-replaced-notice');if(n)n.classList.remove('hidden');}}catch(e){/* noop */}})();
+            </script>
+
             <!-- Login Form -->
             <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-5">
                 <div>

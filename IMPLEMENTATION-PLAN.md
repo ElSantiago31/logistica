@@ -14,8 +14,8 @@
 | 1. Auditoría de autenticación y offline | ✅ COMPLETADA (aprobada) |
 | 2. Diseño de la solución | ✅ COMPLETADA (aprobada) |
 | 3. Implementación del control de sesiones | ✅ COMPLETADA |
-| 4. Integración en el frontend | 🔄 EN CURSO |
-| 5. Pruebas de seguridad y funcionamiento | ⬜ pendiente |
+| 4. Integración en el frontend | ✅ COMPLETADA |
+| 5. Pruebas de seguridad y funcionamiento | 🔄 EN CURSO |
 
 ---
 
@@ -53,6 +53,33 @@
 ### Reutilización
 - 3 únicos puntos de validación: `get_current_user`, `refresh_token`, `_validate_ws_token`.
 - User ya se carga de BD en cada petición. Interceptor de auth.js = gancho para el 401 especial.
+
+---
+
+## FASE 4 — Frontend (COMPLETADA)
+
+### Archivos modificados
+1. `frontend/js/auth.js`:
+   - `SESSION_REPLACED_DETAIL` + `isSessionReplacedResponse()` + `handleSessionReplaced()`
+     (idempotente): limpia SOLO tokens, NUNCA Dexie/colas → redirect con `?reason=otro-dispositivo`.
+   - `redirectToLogin(reason)`: acepta motivo (decide admin vs enrolamiento ANTES de limpiar).
+   - Interceptor 401: comprueba el detail distintivo ANTES de refresh/reintento (sin bucles).
+   - `doRefresh`: detecta el 401 distintivo y maneja de una vez; el catch no limpia si ya se manejó.
+   - `shouldIntercept`: excluye `/api/auth/logout`.
+   - `logout()`: llama al endpoint real (Authorization + refresh_token en body, skip interceptor)
+     antes de limpiar localmente.
+2. `frontend/js/sync.js`: flag `sessionReplaced` + detalle distintivo → detiene reintentos
+   (`stopAutoSync`), evento `sync-session-replaced`, cola CONSERVADA; se rehabilita al recargar
+   tras re-login (`startAutoSync` resetea el flag).
+3. `backend/app/templates/admin/login.html` + `landing/operator_login.html`: aviso rojo
+   "Tu sesión se cerró porque iniciaste sesión en otro dispositivo" cuando `?reason=otro-dispositivo`.
+4. `.min.js` regenerados (`npm run build`: 6 OK — producción sirve min; los min no van a git).
+
+### Verificación
+- `node --check` OK en auth.js y sync.js · 2 templates compilan · build completo.
+
+### Modo offline: SIN CAMBIOS de comportamiento
+No se toca Dexie/SW/colas. Único delta: 401 distintivo → aviso + re-login con cola intacta.
 
 ---
 

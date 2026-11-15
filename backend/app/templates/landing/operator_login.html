@@ -33,6 +33,13 @@
       <p class="mt-1">Accede a tu perfil de operador</p>
     </div>
 
+    <div id="session-replaced-notice" class="hidden" style="background:#7f1d1d;color:#fff;padding:0.75rem 1rem;border-radius:8px;margin-bottom:1rem;font-size:0.9rem;">
+      Tu sesión se cerró porque iniciaste sesión en otro dispositivo.
+    </div>
+    <script>
+      (function(){try{if(new URLSearchParams(window.location.search).get('reason')==='otro-dispositivo'){var n=document.getElementById('session-replaced-notice');if(n)n.classList.remove('hidden');}}catch(e){/* noop */}})();
+    </script>
+
     <form id="login-form" class="space-y-4" onsubmit="event.preventDefault(); login();">
       <div>
         <label class="block text-sm font-medium mb-1">Número de Documento</label>

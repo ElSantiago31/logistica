@@ -112,7 +112,7 @@
     // ----------------------------------------------------------------
     //  Redirección de login (decide según la ruta actual)
     // ----------------------------------------------------------------
-    function redirectToLogin() {
+    function redirectToLogin(reason) {
         const path = window.location.pathname || '';
         // Determinar si el usuario actual es operador (por user_type guardado)
         let isOperator = false;
@@ -129,8 +129,44 @@
         }
         // Evitar bucle si ya estamos en el login
         if (path.indexOf(target) !== 0) {
-            window.location.href = target;
+            window.location.href = target + (reason ? '?reason=' + reason : '');
         }
+    }
+
+    // ----------------------------------------------------------------
+    //  [SESIÓN ÚNICA] Sesión reemplazada por otro dispositivo
+    // ----------------------------------------------------------------
+    // El backend responde 401 con este detail cuando el token pertenece a
+    // una sesión reemplazada por un login más reciente. En ese caso NO se
+    // reintenta ni se refresca (el refresh también está invalidado).
+    var SESSION_REPLACED_DETAIL = 'Sesión reemplazada por otro dispositivo';
+
+    function _isSessionReplacedBody(d) {
+        return !!(d && d.detail === SESSION_REPLACED_DETAIL);
+    }
+
+    function isSessionReplacedResponse(resp) {
+        try {
+            return resp.clone().json()
+                .then(_isSessionReplacedBody)
+                .catch(function () { return false; });
+        } catch (e) {
+            return Promise.resolve(false);
+        }
+    }
+
+    /**
+     * Limpia SOLO los tokens de localStorage y redirige al login con el
+     * motivo. NUNCA toca IndexedDB/Dexie ni las colas de sincronización:
+     * la información offline del dispositivo se conserva intacta y el
+     * usuario puede re-autenticarse y sincronizar después.
+     */
+    function handleSessionReplaced() {
+        if (window.__sessionReplacedHandled) return; // idempotente
+        window.__sessionReplacedHandled = true;
+        console.warn('[auth] sesión reemplazada por otro dispositivo');
+        redirectToLogin('otro-dispositivo'); // lee user_type antes de limpiar
+        clearSession();
     }
 
     // ----------------------------------------------------------------
@@ -156,7 +192,16 @@
             body: JSON.stringify({ refresh_token: refreshToken }),
         })
             .then(function (resp) {
-                if (!resp.ok) throw new Error('refresh_failed_' + resp.status);
+                if (!resp.ok) {
+                    // [SESIÓN ÚNICA] Si el refresh fue rechazado por sesión
+                    // reemplazada, manejar de una vez (sin cascadas).
+                    return resp.json().catch(function () { return null; }).then(function (d) {
+                        if (_isSessionReplacedBody(d)) {
+                            handleSessionReplaced();
+                        }
+                        throw new Error('refresh_failed_' + resp.status);
+                    });
+                }
                 return resp.json();
             })
             .then(function (data) {
@@ -165,7 +210,7 @@
             })
             .catch(function (err) {
                 console.warn('[auth] refresh fallido:', err && err.message);
-                clearSession();
+                if (!window.__sessionReplacedHandled) clearSession();
                 return false;
             })
             .then(function (ok) {
@@ -526,6 +571,7 @@
         // Excluir el propio refresh (y logout para no encajar en 401)
         const lower = url.toLowerCase();
         if (lower.indexOf('/api/auth/refresh') !== -1) return false;
+        if (lower.indexOf('/api/auth/logout') !== -1) return false;
         if (lower.indexOf('/api/auth/login') !== -1) return false;
         if (lower.indexOf('/api/auth/register') !== -1) return false;
         if (lower.indexOf('/api/auth/forgot-password') !== -1) return false;
@@ -576,27 +622,38 @@
             return originalFetch(input, newInit).then(function (resp) {
                 if (resp.status !== 401) return resp;
 
-                if (retried) {
-                    clearSession();
-                    redirectToLogin();
-                    return resp;
-                }
+                // [SESIÓN ÚNICA] 401 por sesión reemplazada: NO reintentar ni
+                // refrescar (el refresh también está invalidado). Conservar
+                // los datos locales (modo offline) y avisar al usuario.
+                return isSessionReplacedResponse(resp).then(function (replaced) {
+                    if (replaced) {
+                        handleSessionReplaced();
+                        return resp;
+                    }
 
-                // 401 -> refresh + un reintento
-                return doRefresh().then(function (ok) {
-                    if (!ok) {
+                    if (retried) {
                         clearSession();
                         redirectToLogin();
                         return resp;
                     }
-                    // Reintentar con el nuevo token
-                    const retryHeaders = new Headers(init.headers || {});
-                    retryHeaders.set('Authorization', 'Bearer ' + getAccessToken());
-                    const retryInit = Object.assign({}, init, {
-                        headers: retryHeaders,
-                        _retried: true,
+
+                    // 401 -> refresh + un reintento
+                    return doRefresh().then(function (ok) {
+                        if (!ok) {
+                            if (window.__sessionReplacedHandled) return resp;
+                            clearSession();
+                            redirectToLogin();
+                            return resp;
+                        }
+                        // Reintentar con el nuevo token
+                        const retryHeaders = new Headers(init.headers || {});
+                        retryHeaders.set('Authorization', 'Bearer ' + getAccessToken());
+                        const retryInit = Object.assign({}, init, {
+                            headers: retryHeaders,
+                            _retried: true,
+                        });
+                        return window.fetch(input, retryInit);
                     });
-                    return window.fetch(input, retryInit);
                 });
             });
         };
@@ -606,21 +663,27 @@
     //  Logout seguro (revoca en backend antes de limpiar)
     // ----------------------------------------------------------------
     function logout() {
-        // El backend revoca por jti; intentamos best-effort y siempre limpiamos.
         const access = getAccessToken();
         const refresh = getRefreshToken();
-        clearSession();
 
-        // Best-effort: revocar el refresh_token (no bloquea el logout local)
+        // [SESIÓN ÚNICA] Logout real: el backend hace bump de session_epoch
+        // (invalida access+refresh de la sesión) y revoca los jti. Best-effort:
+        // no bloquea el cierre local.
         try {
-            if (refresh) {
+            if (access) {
                 fetch(REFRESH_ENDPOINT.replace('/refresh', '/logout'), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + access,
+                    },
+                    body: JSON.stringify({ refresh_token: refresh || '' }),
+                    _skipInterceptor: true,
                 }).catch(function () { /* noop */ });
             }
         } catch (e) { /* noop */ }
 
+        clearSession();
         redirectToLogin();
     }
 
