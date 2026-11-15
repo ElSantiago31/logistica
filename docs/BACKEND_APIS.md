@@ -62,7 +62,10 @@ Algunos endpoints usan `@limiter.limit("N/minute")` via slowapi:
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | `POST` | `/api/auth/logout/{jti}` | User | Revocar token por JTI |
+| `POST` | `/api/auth/logout` | Active User | **Logout real**: bump de `session_epoch` (invalida access+refresh de la sesión) + revoca jti del access y del refresh del body. Body opcional `{"refresh_token"}` |
 | `POST` | `/api/auth/change-password` | Active User | Cambiar contraseña |
+
+**[SESIÓN ÚNICA]** Cada login incrementa `users.session_epoch` → los tokens (access y refresh) de sesiones anteriores quedan invalidados en cualquier dispositivo. Los 3 puntos de validación (`get_current_user`, `/refresh`, WS) rechazan con `401 {"detail": "Sesión reemplazada por otro dispositivo"}` (mensaje distintivo que el frontend usa para avisar sin borrar datos offline). Tokens pre-deploy (sin claim `epoch`) siguen válidos como epoch 0.
 | `GET` | `/api/auth/me` | Active User | Info del usuario actual |
 
 ### Endpoints Superadmin / Owner

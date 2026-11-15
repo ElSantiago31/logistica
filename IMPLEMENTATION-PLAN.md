@@ -13,9 +13,18 @@
 |------|--------|
 | 1. Auditoría de autenticación y offline | ✅ COMPLETADA (aprobada) |
 | 2. Diseño de la solución | ✅ COMPLETADA (aprobada) |
-| 3. Implementación del control de sesiones | ✅ COMPLETADA |
-| 4. Integración en el frontend | ✅ COMPLETADA |
-| 5. Pruebas de seguridad y funcionamiento | 🔄 EN CURSO |
+| 3. Implementación del control de sesiones | ✅ COMPLETADA (commit bb810c4) |
+| 4. Integración en el frontend | ✅ COMPLETADA (commit 3a2cd32) |
+| 5. Pruebas de seguridad y funcionamiento | ✅ COMPLETADA — FUNCIONALIDAD TERMINADA |
+
+> **CIERRE**: una sesión activa por usuario. Login = bump de `session_epoch` → invalida
+> access+refresh previos en cualquier dispositivo. Validación en get_current_user/refresh/WS
+> con 401 distintivo. Logout real (cerró hallazgo #29 de la auditoría). Offline intacto:
+> colas/Dexie nunca se purgan; sesión reemplazada → aviso + re-login + cola conservada.
+> Tests: `test_single_session.py` **10/10** + regresión **50/50**. Smoke E2E del ciclo
+> completo en verde. Deploy sin disrupción (tokens actuales siguen válidos como epoch 0).
+> Migración `add_session_epoch` — **corre `alembic upgrade head` en la VPS al desplegar**
+> (el entrypoint de Docker lo hace automáticamente).
 
 ---
 
