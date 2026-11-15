@@ -618,6 +618,82 @@ async def get_operator_evaluations(
     }
 
 
+@router.get("/{user_id}/events")
+async def get_operator_event_history(
+    user_id: uuid.UUID,
+    skip: int = Query(0, ge=0, description="Número de participaciones a omitir"),
+    limit: int = Query(10, ge=1, le=50, description="Máximo de participaciones a devolver"),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Historial de participación de un operador en eventos.
+
+    Una fila por asignación (el doble turno genera una fila por etapa).
+    Ordenado por fecha del evento descendente. Paginación vía skip/limit.
+    Permisos: mismo criterio que el detalle del operador (staff con lectura,
+    incluida consulta, o el propio operador).
+    """
+    from sqlalchemy import func as sa_func
+    from app.models.events import EventAssignment, Event
+    from app.models.roles import Role
+
+    # [ROL CONSULTA] puede consultar (solo lectura), como en el detalle.
+    is_admin = current_user.user_type in ("superadmin", "owner", "admin", "consulta")
+    if not is_admin and current_user.id != user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+
+    # Obtener operator_id desde user_id (mismo patrón que evaluations).
+    op_result = await db.execute(select(Operator).where(Operator.user_id == user_id))
+    operator = op_result.scalar_one_or_none()
+    if not operator:
+        return {"events": [], "total": 0, "skip": skip, "limit": limit}
+
+    # Total de participaciones (todas, no solo la página).
+    total_result = await db.execute(
+        select(sa_func.count(EventAssignment.id)).where(
+            EventAssignment.operator_id == operator.id
+        )
+    )
+    total = int(total_result.scalar() or 0)
+
+    # Participaciones paginadas, ordenadas por fecha del evento desc.
+    result = await db.execute(
+        select(EventAssignment, Event, Role)
+        .join(Event, EventAssignment.event_id == Event.id)
+        .outerjoin(Role, EventAssignment.role_id == Role.id)
+        .where(EventAssignment.operator_id == operator.id)
+        .order_by(Event.start_date.desc(), EventAssignment.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    rows = result.all()
+
+    stage_labels = {
+        "previa": "Previa",
+        "avanzada": "Montaje avanzada",
+        "evento": "Evento",
+        "desmontaje": "Desmontaje",
+    }
+    events = []
+    for assignment, event, role in rows:
+        events.append({
+            "assignment_id": str(assignment.id),
+            "event_id": str(event.id),
+            "event_name": event.name,
+            "event_date": event.start_date.isoformat() if event.start_date else None,
+            "event_city": event.city,
+            "event_status": event.status,
+            "role_name": role.name if role else None,
+            "stage": assignment.stage,
+            "stage_label": stage_labels.get(assignment.stage, assignment.stage),
+            "status": assignment.status,
+            "rate_applied": assignment.rate_applied,
+            "admitted_by": assignment.admitted_by,
+        })
+
+    return {"events": events, "total": total, "skip": skip, "limit": limit}
+
+
 @router.get("/{user_id}/block-info")
 async def get_block_info(
     user_id: uuid.UUID,
