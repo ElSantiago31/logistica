@@ -12,9 +12,14 @@
 |------|--------|
 | 1. Análisis del sistema | ✅ COMPLETADA (aprobada) |
 | 2. Diseño de la solución | ✅ COMPLETADA (aprobada) |
-| 3. Backend | ✅ COMPLETADA |
-| 4. Frontend | 🔄 EN CURSO |
-| 5. Pruebas y validación | ⬜ pendiente |
+| 3. Backend | ✅ COMPLETADA (commit 7701bba) |
+| 4. Frontend | ✅ COMPLETADA (commit 8fdb16a) |
+| 5. Pruebas y validación | ✅ COMPLETADA — FUNCIONALIDAD TERMINADA |
+
+> **CIERRE**: endpoint `GET /api/operators/{user_id}/events` + sección "Historial de Eventos"
+> en `/admin/operator/{id}`. Sin migraciones. 6 tests nuevos en verde (6/6) + regresión 24/24.
+> Bug menor documentado (fuera de alcance): `services/operators.py:261` cuenta el status
+> inexistente "completed" en total_events.
 
 ---
 

@@ -174,6 +174,7 @@ UI: login redirige a `/admin/operators` · nav muestra solo Eventos y Operadores
 |---|---|---|
 | `GET` | `/api/operators/` | Listar operadores (con filtros) |
 | `GET` | `/api/operators/{id}` | Detalle de operador |
+| `GET` | `/api/operators/{id}/events` | **Historial de participación en eventos** (paginado `skip`/`limit`, orden fecha desc; una fila por asignación → doble turno visible; campos: evento, rol, etapa, estado, tarifa, coordinador). Permisos: owner/superadmin/admin/consulta o self |
 | `PUT` | `/api/operators/{id}` | Actualizar perfil operador |
 | `DELETE` | `/api/operators/{id}` | Desactivar operador (soft delete) |
 | `POST` | `/api/operators/{id}/photo` | Subir foto de operador |
