@@ -130,10 +130,10 @@ let codes = [];
 let selectedOperatorId = null;
 let searchTimer = null;
 
-// --- Auth guard (solo superadmin) ---
+// --- Auth guard (superadmin u owner; el backend usa require_superadmin que incluye owner) ---
 (function guard(){
     const u = JSON.parse(localStorage.getItem('user') || '{}');
-    if (!localStorage.getItem('access_token') || u.user_type !== 'superadmin') {
+    if (!localStorage.getItem('access_token') || !['superadmin', 'owner'].includes(u.user_type)) {
         location.href = '/admin/login';
     }
 })();
