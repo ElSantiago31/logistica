@@ -1,8 +1,9 @@
-# IMPLEMENTATION PLAN — Historial de participación de operadores en eventos
+# IMPLEMENTATION PLAN — Una sola sesión activa por usuario
 
-> Funcionalidad: consultar, desde el perfil/detalle de un operador, todos los eventos en los que participó
-> (nombre, fecha, rol, estado, link al evento). Metodología por fases con este archivo como fuente de verdad
-> entre sesiones. **Regla: una fase a la vez; actualizar este archivo al cerrar cada fase.**
+> Funcionalidad de seguridad: cada usuario con **una única sesión activa en un solo dispositivo**;
+> un nuevo login invalida la sesión anterior (tokens incluidos), con el modo offline 100% intacto.
+> Metodología por fases; este archivo es la fuente de verdad entre sesiones.
+> *(El plan de la funcionalidad anterior — historial de eventos — está cerrado y disponible en git: `8238bcf`.)*
 
 ---
 
@@ -10,117 +11,127 @@
 
 | Fase | Estado |
 |------|--------|
-| 1. Análisis del sistema | ✅ COMPLETADA (aprobada) |
+| 1. Auditoría de autenticación y offline | ✅ COMPLETADA (aprobada) |
 | 2. Diseño de la solución | ✅ COMPLETADA (aprobada) |
-| 3. Backend | ✅ COMPLETADA (commit 7701bba) |
-| 4. Frontend | ✅ COMPLETADA (commit 8fdb16a) |
-| 5. Pruebas y validación | ✅ COMPLETADA — FUNCIONALIDAD TERMINADA |
-
-> **CIERRE**: endpoint `GET /api/operators/{user_id}/events` + sección "Historial de Eventos"
-> en `/admin/operator/{id}`. Sin migraciones. 6 tests nuevos en verde (6/6) + regresión 24/24.
-> Bug menor documentado (fuera de alcance): `services/operators.py:261` cuenta el status
-> inexistente "completed" en total_events.
+| 3. Implementación del control de sesiones | ✅ COMPLETADA |
+| 4. Integración en el frontend | 🔄 EN CURSO |
+| 5. Pruebas de seguridad y funcionamiento | ⬜ pendiente |
 
 ---
 
-## FASE 1 — Análisis del sistema (COMPLETADA)
+## FASE 1 — Auditoría (COMPLETADA)
 
-### Hallazgos (verificados en código)
-- **Participación = tabla `event_assignments`** (`backend/app/models/events.py:118-214`):
-  - `event_id` FK events · `operator_id` FK **operators.id** (ojo: la URL admin usa `user_id`) · `role_id` FK roles
-  - `status`: `invited | confirmed | rejected | standby | no_show | checked_in | sin_acreditacion`
-  - `stage`: `previa | avanzada | evento | desmontaje` (doble turno = N filas por evento)
-  - extras: `rate_applied`, `admitted_by` (coordinador), `invited_at/confirmed_at`, uniformes
-  - relationships `.event` / `.role` ya definidas en el modelo
-- **NO existe** endpoint de historial por operador (verificado en `routers/operators.py` y `services/operators.py`).
-- **Patrón a replicar**: `GET /api/operators/{user_id}/evaluations` (`routers/operators.py:533-618`) —
-  resuelve operator_id desde user_id, permisos admin/owner/self, paginación skip/limit + resumen, join con Event.
-- **UI patrón**: `operator_detail.html` → `#evaluations-section` + `loadEvaluations()` con "Cargar más"
-  y estados carga/vacío (líneas 62, 105-231). Ruta de página: `/admin/operator/{op_id}` (`main.py:244`).
-- La sección Estadísticas ya muestra `total_events` (calculado en `services/operators.py:259`).
+### Cómo funciona hoy (verificado en código)
+- **JWT stateless** (PyJWT HS256): access 30 min + refresh 7 días deslizante, ambos con `jti`,
+  guardados en localStorage. `services/auth.py:29-68`.
+- **Login** (`routers/auth.py:67-113`): emite el par de tokens; NO rastrea sesiones previas →
+  hoy existen sesiones simultáneas ilimitadas.
+- **Validación por petición** (`dependencies/auth.py:17-68`): decode → check jti revocado →
+  **carga el User desde BD** (ya hay query por petición → un chequeo extra cuesta ~0).
+- **Refresh** (`routers/auth.py:344-391`): rotación (revoca refresh viejo, emite par nuevo).
+  No revoca access viejo ni sesiones de otros dispositivos.
+- **Revocación**: tabla `revoked_tokens` + `revoke_token`/`is_token_revoked` (infraestructura reutilizable).
+- **Logout**: stub 501 (`auth.py:394-401`); `/logout/{jti}` existe pero nadie lo llama (hallazgo #29 auditoría).
+- **Frontend** (`frontend/js/auth.js`): interceptor global de fetch (inyecta Authorization, reintenta
+  1 vez tras refresh en 401, excluye auth endpoints); refresh proactivo 25 min; idle logout 15 min.
+- **WS** (`websockets/router.py`): token validado SOLO al conectar.
 
-### Decisiones
-1. **Sin migraciones**: la información ya existe completa en la BD.
-2. Endpoint nuevo separado (no mezclar con evaluations ni con `GET /events/{id}/assignments`).
-3. Permisos del endpoint = permisos del detalle del operador: superadmin/owner/admin/**consulta**/self.
-4. Una fila por **asignación** (cada etapa es una fila) → el doble turno se ve naturalmente.
+### Modo offline (dependencias críticas)
+- Páginas offline (check-in/nómina): Dexie `ayc_events` + Service Worker; nunca idle-logout.
+- `sync.js:14-18`: la cola se sincroniza con `Authorization` del token guardado; en fallo
+  (401/403/otro) → reintenta cada 30 s y **NUNCA borra la cola** → los datos locales están a salvo.
+- **Conflicto clave**: sesión invalidada mientras el dispositivo está offline → al reconectar el
+  interceptor intentaría refresh en bucle → se necesita un **401 distinguible**.
 
-### Problemas encontrados (menores, fuera de alcance)
-- `services/operators.py:261`: cuenta `total_events` incluyendo el status `"completed"`, que **no existe**
-  en el modelo (invited|confirmed|rejected|standby|no_show|checked_in|sin_acreditacion). Bug preexistente
-  documentado; NO se toca en esta funcionalidad.
-- Para rol `consulta`, el link al detalle del evento debe ser texto plano (esa página le está restringida por guard).
+### Riesgos identificados
+1. Access viejo vive 30 min si solo se revoca refresh → invalidar ambos.
+2. Interceptor reintenta → sin señal distintiva habría ciclos de redirect.
+3. WS ya conectado sobrevive hasta expirar access (≤30 min) — ventana aceptable, documentada.
+4. Tokens actuales sin identificador nuevo → migración suave (ver diseño: cero disrupción).
+5. Logout real pendiente (se resuelve aquí de paso).
+
+### Reutilización
+- 3 únicos puntos de validación: `get_current_user`, `refresh_token`, `_validate_ws_token`.
+- User ya se carga de BD en cada petición. Interceptor de auth.js = gancho para el 401 especial.
 
 ---
 
 ## FASE 3 — Backend (COMPLETADA)
 
-### Cambios
-- `backend/app/routers/operators.py`: nuevo endpoint `GET /api/operators/{user_id}/events`
-  (`get_operator_event_history`, insertado tras evaluations, líneas ~621-694).
-  - Permisos: superadmin/owner/admin/consulta o self (403 si no).
-  - Resuelve `operator_id` desde `user_id` (patrón evaluations). Sin perfil → lista vacía.
-  - Join EventAssignment+Event+Role, `ORDER BY Event.start_date DESC, EventAssignment.created_at DESC`,
-    paginado skip/limit (default 10, máx 50), `total` sobre todas las filas.
-  - Campos: assignment_id, event_id, event_name, event_date, event_city, event_status, role_name,
-    stage, stage_label, status, rate_applied, admitted_by.
+### Archivos modificados
+1. `alembic/versions/add_session_epoch.py` (NUEVO): columna `users.session_epoch INT NOT NULL DEFAULT 0`.
+   down_revision=`add_rut_deadline`. **Migración ya aplicada en BD local de dev.**
+2. `models/users.py`: campo `session_epoch` (+ import Integer).
+3. `services/auth.py`: `SESSION_REPLACED_DETAIL`; `create_access_token`/`create_refresh_token`
+   aceptan `session_epoch` y lo embeben como claim `epoch`.
+4. `routers/auth.py`:
+   - `login`: bump `session_epoch += 1` antes de emitir (invalida tokens previos).
+   - `_build_login_response` y `refresh`: emiten con epoch vigente; `refresh` rechaza con
+     401 `SESSION_REPLACED_DETAIL` si el epoch difiere (import añadido).
+   - `POST /logout`: **real** (era stub 501) — bump de epoch + revoca jti del access (header)
+     y del refresh (body opcional `{"refresh_token"}`) + AuditLog. Cierra hallazgo #29.
+5. `dependencies/auth.py` (`get_current_user`): comparación epoch tras cargar user → 401 distintivo.
+6. `websockets/router.py` (`_validate_ws_token`): misma comparación (conexiones nuevas).
 
-### Verificación
-- `import app.main` OK.
-- Smoke con servidor real: self sin perfil → `200 {"events":[],"total":0,...}` · UUID inexistente → 200 vacío.
-- (Nota de entorno: Docker Desktop estaba caído — se levantó `logistica_postgres` para el smoke.)
+### Verificación ejecutada
+- `import app.main` OK · `alembic upgrade head` OK (columna confirmada con `\d users`).
+- Smoke E2E: login A 200 → login B 200 → token A 401 · token B 200 · refresh A 401 ·
+  logout B 200 → token B 401. **Ciclo de sesión única completo funcionando.**
 
-### Siguiente paso (Fase 4)
-Frontend en `operator_detail.html`: sección `#events-history-section` + `loadEventsHistory(reset)`
-clonando el patrón de evaluaciones (líneas 62, 105-231 del template). Ver Fase 2 para el diseño de cards.
+### Siguiente paso (Fase 4 — frontend)
+1. `frontend/js/auth.js`: interceptor y refresh detectan 401 con detail
+   `"Sesión reemplazada por otro dispositivo"` → NO reintentar → limpiar SOLO tokens
+   (access/refresh/user de localStorage, NUNCA Dexie) → redirect `/admin/login?reason=otro-dispositivo`.
+   `logout()` debe llamar `POST /api/auth/logout` (con refresh_token en body) antes de limpiar.
+2. `backend/app/templates/admin/login.html` + `landing/operator_login.html`(si aplica):
+   leer `?reason=otro-dispositivo` → aviso claro.
+3. `frontend/js/sync.js`: 401 distintivo → detener reintentos + estado "requiere login", cola intacta.
+   OJO: `backend/frontend/js/*.js` es el árbol servido → sincronizar o editarlo también.
 
 ---
 
-## FASE 2 — Diseño de la solución (PRESENTADA, espera aprobación)
+## FASE 2 — Diseño: "SESSION EPOCH" (COMPLETADA)
 
-### Backend — `GET /api/operators/{user_id}/events` (en `routers/operators.py`, tras evaluations)
-- Query params: `skip=0`, `limit=10` (máx 50).
-- Query: `EventAssignment JOIN Event JOIN Role WHERE EventAssignment.operator_id = (operator por user_id)
-  ORDER BY Event.start_date DESC` + count total.
-- Permisos: `current_user.user_type in ("superadmin","owner","admin","consulta") or self` (403 si no).
-- Respuesta:
-  ```json
-  {"events": [{"assignment_id", "event_id", "event_name", "event_date", "event_city", "event_status",
-               "role_name", "stage", "status", "rate_applied", "admitted_by"}],
-   "total": N, "skip": s, "limit": l}
-  ```
+### Estrategia
+Columna `users.session_epoch INT NOT NULL DEFAULT 0`. Los tokens llevan claim `epoch`.
+**Login → epoch += 1** → invalida automáticamente TODOS los access+refresh previos del usuario
+(sin rastrearlos). Los 3 puntos de validación comparan `token.epoch == user.session_epoch`;
+si difiere → **401 con detail único** `"Sesión reemplazada por otro dispositivo"`.
 
-### Frontend — `operator_detail.html`
-- Nuevo `<div id="events-history-section" class="mt-6 hidden">` junto a `#evaluations-section`.
-- `loadEventsHistory(reset)` — clona el patrón de `loadEvaluations` (página de 5, botón "Cargar más",
-  estados Cargando/Sin eventos/Error). Se invoca junto a `loadEvaluations(true)` tras cargar el perfil.
-- Card por asignación: nombre del evento (link `/admin/events/{id}` solo para admin/owner; texto para
-  consulta/self), fecha es-CO, badge de rol, etiqueta de etapa, badge de estado con colores ya existentes
-  (confirmed=blue, checked_in=green, rejected/no_show=red, invited=amber, standby/sin_acreditacion=gray),
-  tarifa y coordinador. Sin emojis ni clases Tailwind nuevas (solo las ya compiladas del archivo).
+### Cambios concretos
+1. **Migración alembic** (`add_session_epoch`): 1 columna, default 0, sin backfill extra.
+2. **`models/users.py`**: campo `session_epoch`.
+3. **`services/auth.py`**: `create_access_token`/`create_refresh_token` aceptan `session_epoch`;
+   constante `SESSION_REPLACED_DETAIL`.
+4. **`routers/auth.py`**:
+   - `login`: bump de epoch antes de emitir tokens.
+   - `refresh`: chequeo epoch → 401 distintivo; emite par nuevo con epoch vigente.
+   - `POST /logout` (el stub 501 se vuelve real): usa el access del header → bump de epoch +
+     revoca su jti (+ refresh si viene en body). De paso cierra el hallazgo #29 de la auditoría.
+5. **`dependencies/auth.py`** (`get_current_user`) y **`websockets/router.py`** (`_validate_ws_token`):
+   comparación epoch tras cargar el user (0 queries extra).
+6. **Fase 4 — frontend**:
+   - `auth.js`: interceptor y refresh detectan el 401 distintivo → NO reintentan → limpian SOLO
+     tokens (nunca Dexie/colas) → redirect a `/admin/login?reason=otro-dispositivo`.
+   - `login.html`: mensaje claro si `reason=otro-dispositivo`.
+   - `sync.js`: 401 distintivo → detiene reintentos, marca "requiere inicio de sesión", cola intacta.
+   - `auth.js logout()`: llamar al endpoint real antes de limpiar.
 
-### Tests — `backend/tests/test_operator_events_history.py` (nuevo)
-1. Operador con 2 asignaciones (eventos/roles/estados distintos) → 200, orden por fecha desc, campos correctos.
-2. Paginación skip/limit + total.
-3. Operador sin eventos → `{"events": [], "total": 0}`.
-4. Aislamiento: eventos de OTRO operador no aparecen.
-5. Permisos: admin 200, consulta 200, self 200, otro operador 403, sin token 401.
-6. Estados raros incluidos (rejected / no_show).
+### Compatibilidad y despliegue (cero disrupción)
+Tokens actuales sin claim → `payload.get("epoch", 0) == 0 == user.session_epoch` → **siguen
+válidos** tras el deploy. El cambio solo aplica a partir del próximo login de cada usuario.
 
-### Archivos a modificar en Fases 3-5
-- `backend/app/routers/operators.py` (+1 endpoint ~55 líneas)
-- `backend/app/templates/admin/operator_detail.html` (+sección ~85 líneas)
-- `backend/tests/test_operator_events_history.py` (nuevo)
-- `docs/BACKEND_APIS.md` (+3 líneas al listado de operators)
+### Impacto offline: NINGUNO
+No se toca Dexie, SW, colas ni endpoints de sync. La única diferencia: una sesión reemplazada
+recibe 401 distintivo al reconectar → mensaje + re-login, datos locales preservados.
 
 ### Instrucciones para continuar (nueva sesión)
-1. Leer este archivo (fuente de verdad).
-2. Si Fase 2 aprobada → ejecutar Fase 3 (backend): endpoint según diseño de arriba, patrón evaluations
-   (`routers/operators.py:533`). Commit `feat(operators): endpoint historial de eventos por operador`.
-3. Fase 4 (frontend): sección en operator_detail.html clonando patrón evaluaciones. Commit.
-4. Fase 5: tests + suite de regresión (test_operators.py, test_operator_approvals.py) + docs + commit + push.
-5. Regla anti-desync: verificar cada edición en disco antes de commitear; scripts de parche en Python UTF-8.
+1. Leer este archivo. Si Fase 2 aprobada → Fase 3: aplicar los cambios 1-5 de arriba (backend),
+   commit `feat(auth): session epoch - una sesion activa por usuario`.
+2. Fase 4: punto 6 (frontend), commit aparte.
+3. Fase 5: `tests/test_single_session.py` con los 13 escenarios del requerimiento (los automatizables),
+   regresión (test_auth_services, test_operators, test_checkin_overquota), smoke, docs, commit + push.
 
 ---
 
-*Actualizado: Fase 1 completada y Fase 2 presentada. Sin cambios de código aún.*
+*Actualizado: Fase 1 completada; Fase 2 presentada esperando aprobación. Sin cambios de código aún.*

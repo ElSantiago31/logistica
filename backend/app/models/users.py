@@ -1,6 +1,6 @@
 """User model - all system users (superadmin, coordinators, operators)."""
 import uuid
-from sqlalchemy import String, Boolean, ForeignKey, Text
+from sqlalchemy import String, Boolean, ForeignKey, Text, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
@@ -28,6 +28,9 @@ class User(BaseModel):
     is_approved: Mapped[bool] = mapped_column(default=False, nullable=False)
     last_login: Mapped[str | None] = mapped_column(String, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # [SESIÓN ÚNICA] Se incrementa en cada login: los tokens con un epoch
+    # anterior quedan invalidados (una sesión activa por usuario/dispositivo).
+    session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     # Relationships
     role = relationship("Role", back_populates="users")

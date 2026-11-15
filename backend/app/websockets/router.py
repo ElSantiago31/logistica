@@ -73,7 +73,13 @@ async def _validate_ws_token(token: str) -> User | None:
             .options(selectinload(User.role))
             .where(User.id == uid, User.is_active == True)
         )
-        return result.scalar_one_or_none()
+        user = result.scalar_one_or_none()
+        if user is None:
+            return None
+        # [SESIÓN ÚNICA] token de una sesión reemplazada por otro login.
+        if payload.get("epoch", 0) != (user.session_epoch or 0):
+            return None
+        return user
 
 
 async def _heartbeat_loop(websocket: WebSocket) -> None:

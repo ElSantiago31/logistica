@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.users import User
-from app.services.auth import decode_token, is_token_revoked
+from app.services.auth import decode_token, is_token_revoked, SESSION_REPLACED_DETAIL
 from app.config import settings
 
 security_scheme = HTTPBearer()
@@ -63,6 +63,15 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario no encontrado",
+        )
+
+    # [SESIÓN ÚNICA] El token pertenece a una sesión reemplazada por un login
+    # más reciente en otro dispositivo. Mensaje distintivo: el frontend NO
+    # debe reintentar con refresh ni tocar datos locales (modo offline).
+    if payload.get("epoch", 0) != (user.session_epoch or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=SESSION_REPLACED_DETAIL,
         )
 
     return user

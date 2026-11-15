@@ -25,7 +25,7 @@ from app.schemas.auth import (
 from app.services.auth import (
     hash_password, verify_password, authenticate_user,
     create_access_token, create_refresh_token,
-    decode_token, revoke_token,
+    decode_token, revoke_token, SESSION_REPLACED_DETAIL,
 )
 from app.services.photos import save_operator_photo
 from app.services.documents import save_rut_pdf, save_id_document_photo
@@ -45,8 +45,8 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 def _build_login_response(user: User) -> LoginResponse:
     """Build a LoginResponse with tokens and user data."""
     role_name = user.role.name if user.role else None
-    access = create_access_token(user.id, user.email, user.user_type, role_name)
-    refresh = create_refresh_token(user.id, user.email)
+    access = create_access_token(user.id, user.email, user.user_type, role_name, session_epoch=user.session_epoch or 0)
+    refresh = create_refresh_token(user.id, user.email, session_epoch=user.session_epoch or 0)
 
     return LoginResponse(
         access_token=access["token"],
@@ -94,6 +94,11 @@ async def login(request: Request, body: LoginRequest = None, db: AsyncSession = 
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Tu cuenta ha sido vetada. Contacta al administrador para más información.",
             )
+
+    # [SESIÓN ÚNICA] El bump de epoch invalida TODOS los tokens previos del
+    # usuario (access y refresh, cualquier dispositivo): la sesión nueva
+    # reemplaza a la anterior.
+    user.session_epoch = (user.session_epoch or 0) + 1
 
     # Update last login
     user.last_login = datetime.now(timezone.utc).isoformat()
@@ -374,14 +379,22 @@ async def refresh_token(request: RefreshTokenRequest, db: AsyncSession = Depends
             detail="Usuario no encontrado",
         )
 
+    # [SESIÓN ÚNICA] El refresh de una sesión reemplazada por otro login no
+    # puede renovar (mensaje distintivo para que el frontend no reintente).
+    if payload.get("epoch", 0) != (user.session_epoch or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=SESSION_REPLACED_DETAIL,
+        )
+
     # Revoke old refresh token
     if jti:
         await revoke_token(db, jti, user.id, reason="refresh")
 
     # Issue new tokens
     role_name = user.role.name if user.role else None
-    access = create_access_token(user.id, user.email, user.user_type, role_name)
-    refresh = create_refresh_token(user.id, user.email)
+    access = create_access_token(user.id, user.email, user.user_type, role_name, session_epoch=user.session_epoch or 0)
+    refresh = create_refresh_token(user.id, user.email, session_epoch=user.session_epoch or 0)
 
     return {
         "access_token": access["token"],
@@ -393,14 +406,52 @@ async def refresh_token(request: RefreshTokenRequest, db: AsyncSession = Depends
 
 @router.post("/logout")
 async def logout(
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Logout — revoke the current access token."""
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Use /logout/token endpoint with the JTI",
+    """Logout real — invalida la sesión activa (una sesión por usuario).
+
+    - Bump de ``session_epoch``: invalida el access y el refresh de la
+      sesión actual en cualquier dispositivo.
+    - Revoca el jti del access (cabecera) y, si viene en el body, el del
+      refresh: ``{"refresh_token": "..."}``.
+    - Deja registro en AuditLog. (Reemplaza el stub 501 — hallazgo #29.)
+    """
+    # jti del access token actual
+    auth_header = request.headers.get("authorization", "")
+    access_jti = None
+    if auth_header.lower().startswith("bearer "):
+        payload = decode_token(auth_header[7:].strip())
+        if payload:
+            access_jti = payload.get("jti")
+
+    # Bump de epoch: mata la sesión activa completa.
+    user.session_epoch = (user.session_epoch or 0) + 1
+
+    # Revocar el access (y el refresh si el cliente lo envía).
+    if access_jti:
+        await revoke_token(db, access_jti, user.id, reason="logout")
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if body and body.get("refresh_token"):
+        rpayload = decode_token(body["refresh_token"])
+        if rpayload and rpayload.get("sub") == str(user.id) and rpayload.get("jti"):
+            await revoke_token(db, rpayload["jti"], user.id, reason="logout")
+
+    audit = AuditLog(
+        user_id=user.id,
+        action="logout",
+        resource_type="user",
+        resource_id=user.id,
+        details="Logout real (session epoch bump)",
     )
+    db.add(audit)
+    await db.commit()
+
+    return {"message": "Sesión cerrada exitosamente"}
 
 
 @router.post("/logout/{jti}")

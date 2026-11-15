@@ -15,6 +15,11 @@ from app.models.audit import RevokedToken
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+# [SESIÓN ÚNICA] Mensaje distintivo cuando un token pertenece a una sesión
+# reemplazada por un login más reciente en otro dispositivo. El frontend lo
+# usa para NO reintentar refresh y avisar al usuario sin tocar datos locales.
+SESSION_REPLACED_DETAIL = "Sesión reemplazada por otro dispositivo"
+
 
 # --- Password utilities ---
 def hash_password(password: str) -> str:
@@ -26,7 +31,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 # --- JWT utilities ---
-def create_access_token(user_id: uuid.UUID, email: str | None, user_type: str, role_name: str | None = None, expires_delta_minutes: int | None = None) -> dict:
+def create_access_token(user_id: uuid.UUID, email: str | None, user_type: str, role_name: str | None = None, expires_delta_minutes: int | None = None, session_epoch: int = 0) -> dict:
     """Create access token and return dict with token + expiry."""
     jti = str(uuid.uuid4())
     exp_minutes = expires_delta_minutes or settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
@@ -38,6 +43,7 @@ def create_access_token(user_id: uuid.UUID, email: str | None, user_type: str, r
         "role": user_type,
         "role_name": role_name,
         "jti": jti,
+        "epoch": session_epoch,
         "exp": expires,
         "iat": datetime.now(timezone.utc),
     }
@@ -49,7 +55,7 @@ def create_access_token(user_id: uuid.UUID, email: str | None, user_type: str, r
     }
 
 
-def create_refresh_token(user_id: uuid.UUID, email: str | None) -> dict:
+def create_refresh_token(user_id: uuid.UUID, email: str | None, session_epoch: int = 0) -> dict:
     """Create refresh token."""
     jti = str(uuid.uuid4())
     expires = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
@@ -58,6 +64,7 @@ def create_refresh_token(user_id: uuid.UUID, email: str | None) -> dict:
         "email": email,
         "type": "refresh",
         "jti": jti,
+        "epoch": session_epoch,
         "exp": expires,
         "iat": datetime.now(timezone.utc),
     }
