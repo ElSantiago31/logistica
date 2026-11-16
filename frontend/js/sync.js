@@ -56,6 +56,7 @@ async function syncPendingRecords() {
                 operator_id: r.operator_id,
                 check_in_time: r.check_in_time,
                 check_in_method: r.check_in_method || 'manual',
+                jornada_id: r.jornada_id || null,  // [JORNADAS] futuro-proof (null = backend resuelve por fecha)
                 photo_blob: r.photo_blob
             }));
 

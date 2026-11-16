@@ -36,6 +36,8 @@ module.exports = {
     // Bordes de tarjetas de roles (dashboard admin)
     'border-blue-500', 'border-green-500', 'border-yellow-500',
     'border-red-500', 'border-purple-500', 'border-gray-500', 'border-orange-500',
+    // [JORNADAS] botones del selector de jornada (ensambladas en runtime)
+    'bg-indigo-600', 'border-indigo-600', 'hover:border-indigo-400',
   ],
   theme: {
     extend: {

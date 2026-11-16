@@ -553,4 +553,18 @@ async def test_planilla_group_por_jornada(client, pay_env):
     assert r_bad.status_code == 400, r_bad.text
 
 
+@pytest.mark.asyncio
+async def test_checkin_page_render_con_jornadas(client, jor_env):
+    """[JORNADAS F4] La página de check-in renderiza el selector de jornadas
+    (markup presente; el JS lo activa solo en eventos multi-día)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.get(
+        f"/admin/events/{jor_env['event_id']}/checkin",
+        headers=hdr, follow_redirects=True,
+    )
+    assert resp.status_code == 200, resp.text[:300]
+    assert 'id="jornada-bar"' in resp.text
+    assert 'id="op-jornada"' in resp.text
+
+
 
