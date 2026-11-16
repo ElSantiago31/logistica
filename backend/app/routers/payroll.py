@@ -163,9 +163,32 @@ async def get_evaluations(
 # PAYROLL — LISTA DE OPERADORES PAGABLES
 # ============================================================
 
+async def _load_jornada_map(db: AsyncSession, event_id: uuid.UUID) -> dict[str, tuple[str, int]]:
+    """[JORNADAS] Mapa {jornada_id_str: (label_hoja, orden)} del evento.
+
+    label_hoja: 'DIA 1 — 16/11/2026' (label de la jornada o JORNADA n, más
+    fecha local Colombia). Orden cronológico = EventJornada.orden.
+    """
+    from app.models.events import EventJornada
+
+    jor_r = await db.execute(
+        select(EventJornada)
+        .where(EventJornada.event_id == event_id)
+        .order_by(EventJornada.orden)
+    )
+    out: dict[str, tuple[str, int]] = {}
+    for i, j in enumerate(jor_r.scalars().all()):
+        f = j.fecha
+        fdate = f.astimezone(BOGOTA_TZ).date() if f.tzinfo else f.date()
+        base = (j.label or f"JORNADA {j.orden or (i + 1)}").strip().upper()
+        out[str(j.id)] = (f"{base} — {fdate.strftime('%d/%m/%Y')}", j.orden if j.orden is not None else i)
+    return out
+
+
 @router.get("/events/{event_id}/payable")
 async def get_payable_operators(
     event_id: uuid.UUID,
+    jornada_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -173,6 +196,9 @@ async def get_payable_operators(
 
     Estructura compatible con el buscador offline del frontend (mismo formato
     que /api/sync/events/{event_id}/offline-data).
+
+    [JORNADAS] ``jornada_id``: filtra las asignaciones a una jornada (día)
+    del evento. None = todo el evento (comportamiento previo).
     """
     if user.user_type not in _PERMITTED_VIEW:
         raise HTTPException(403, "Sin permisos")
@@ -180,6 +206,11 @@ async def get_payable_operators(
     event = await db.get(Event, event_id)
     if not event:
         raise HTTPException(404, "Evento no encontrado")
+
+    # [JORNADAS] validar jornada + mapa de labels
+    jornada_map = await _load_jornada_map(db, event_id)
+    if jornada_id and str(jornada_id) not in jornada_map:
+        raise HTTPException(400, "La jornada indicada no pertenece a este evento")
 
     # Asignaciones pagables: SOLO operadores con check-in físico realizado.
     # Los estados confirmed/rejected/no_show/sin_acreditacion NO se incluyen
@@ -241,6 +272,13 @@ async def get_payable_operators(
     operators = []
     for assignment, operator, op_user, role in rows:
         op_id_str = str(operator.id)
+        # [JORNADAS] filtro opcional por jornada (día) del evento
+        if jornada_id and str(assignment.jornada_id or "") != str(jornada_id):
+            continue
+        jor_label, _jor_orden = (
+            jornada_map.get(str(assignment.jornada_id), ("", 99))
+            if assignment.jornada_id else ("", 99)
+        )
         # Tarifa: rate_applied > rate_per_shift del rol > 0
         rate = assignment.rate_applied
         if rate is None and role:
@@ -278,6 +316,9 @@ async def get_payable_operators(
             # distinguir que son 2 turnos/2 pagos, no un duplicado.
             "stage": getattr(assignment, "stage", None) or "evento",
             "double_shift": assign_count_by_op.get(op_id_str, 0) > 1,
+            # [JORNADAS] jornada de esta asignación (para filtro/tabs de nómina)
+            "jornada_id": str(assignment.jornada_id) if assignment.jornada_id else None,
+            "jornada_label": jor_label or None,
             # Uniformes asignados por intendencia
             "shirt_number": assignment.shirt_number or None,
             "jacket_number": assignment.jacket_number or None,
@@ -909,7 +950,7 @@ async def get_payroll_status(
 # Solo se incluyen operadores con status='checked_in'.
 
 # Valores válidos para los modos de generación de planilla
-_PLANILLA_GROUP_BY = {"coordinator", "role", "coordinator_role", "none", "stage"}
+_PLANILLA_GROUP_BY = {"coordinator", "role", "coordinator_role", "none", "stage", "jornada"}
 _PLANILLA_SORT_BY = {"lastname", "document"}
 # Etapas válidas para el filtro ``stage`` de la planilla
 _PLANILLA_STAGES = {"previa", "avanzada", "evento", "desmontaje"}
@@ -923,6 +964,7 @@ async def download_planilla_coordinador(
     format: str = "xlsx",
     with_signatures: bool = False,
     stage: str | None = None,
+    jornada_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -940,6 +982,9 @@ async def download_planilla_coordinador(
         - ``"stage"``: una hoja por etapa (PREVIA, MONTAJE AVANZADA,
           EVENTO, DESMONTAJE) en orden cronológico. Un operador con doble
           turno (asignado a dos etapas) aparece en ambas hojas.
+        - ``"jornada"`` [JORNADAS]: una hoja por jornada (día) del evento
+          en orden cronológico (DIA 1, DIA 2, ...). Un operador que trabajó
+          varios días aparece una vez por jornada.
         - ``"none"``: lista única (no agrupar), hojas tituladas con el evento.
     - ``sort_by``:
         - ``"lastname"`` (default): ordenado por apellido.
@@ -984,6 +1029,10 @@ async def download_planilla_coordinador(
             f"stage inválido '{stage_filter}'. Valores válidos: "
             f"{sorted(_PLANILLA_STAGES)}",
         )
+    # [JORNADAS] filtro opcional por jornada (None = todas las jornadas).
+    # La validación contra el evento se hace tras cargar el evento (abajo),
+    # aquí solo se normaliza.
+    jornada_filter = str(jornada_id) if jornada_id else None
 
     if user.user_type not in _PERMITTED_VIEW:
         raise HTTPException(403, "Sin permisos")
@@ -998,9 +1047,14 @@ async def download_planilla_coordinador(
             raise HTTPException(404, "Evento no encontrado")
 
         logger.info(
-            "[planilla] evento=%s format=%s group_by=%s sort_by=%s signatures=%s",
-            event.name, format, group_by, sort_by, with_signatures,
+            "[planilla] evento=%s format=%s group_by=%s sort_by=%s signatures=%s jornada=%s",
+            event.name, format, group_by, sort_by, with_signatures, jornada_filter,
         )
+
+        # [JORNADAS] validar jornada + mapa id → (label_hoja, orden)
+        jornada_map = await _load_jornada_map(db, event_id)
+        if jornada_filter and jornada_filter not in jornada_map:
+            raise HTTPException(400, "La jornada indicada no pertenece a este evento")
 
         # Operadores checked_in del evento, con datos para la planilla
         result = await db.execute(
@@ -1100,6 +1154,14 @@ async def download_planilla_coordinador(
         # Filtro opcional por etapa: saltar asignaciones de otras etapas.
         if stage_filter and op_stage != stage_filter:
             continue
+        # [JORNADAS] filtro opcional por jornada: saltar asignaciones de
+        # otros días. Label/orden para group_by="jornada".
+        if jornada_filter and str(assignment.jornada_id or "") != jornada_filter:
+            continue
+        jor_label, jor_orden = (
+            jornada_map.get(str(assignment.jornada_id), ("", 99))
+            if assignment.jornada_id else ("", 99)
+        )
         operators.append({
             # Campos separados (first_name/last_name) para que la planilla
             # los use directamente SIN tener que re-dividir full_name (lo cual
@@ -1116,6 +1178,9 @@ async def download_planilla_coordinador(
             "cap_number": assignment.cap_number or "",
             # Etapa del evento (para group_by="stage")
             "stage": op_stage,
+            # [JORNADAS] jornada de esta asignación (para group_by="jornada")
+            "jornada_label": jor_label or "SIN JORNADA",
+            "jornada_orden": jor_orden,
             # Doble turno: 2+ asignaciones checked_in en este evento
             "double_shift": assign_count_by_op.get(op_id_str, 0) > 1,
             # Valor de este turno para la columna L (VALOR) de la planilla.
@@ -1147,6 +1212,8 @@ async def download_planilla_coordinador(
         mode_suffix = f"_porCoordyRol{'Cedula' if sort_by == 'document' else 'Apellido'}"
     elif group_by == "stage":
         mode_suffix = f"_porEtapa{'Cedula' if sort_by == 'document' else 'Apellido'}"
+    elif group_by == "jornada":
+        mode_suffix = f"_porJornada{'Cedula' if sort_by == 'document' else 'Apellido'}"
     elif sort_by == "document":
         mode_suffix = "_porCedula"
     if stage_filter:
@@ -1156,6 +1223,13 @@ async def download_planilla_coordinador(
             "evento": "Evento", "desmontaje": "Desmontaje",
         }
         mode_suffix += f"_solo{_stage_suffix[stage_filter]}"
+    if jornada_filter:
+        # [JORNADAS] sufijo con el número de la jornada (Día 1, Día 2, ...)
+        try:
+            _jor_idx = list(jornada_map.keys()).index(jornada_filter) + 1
+        except ValueError:
+            _jor_idx = 0
+        mode_suffix += f"_soloDia{_jor_idx}"
 
     if format == "pdf":
         # --- Generar PDF ---

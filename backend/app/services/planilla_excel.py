@@ -619,7 +619,8 @@ def generate_planilla_xlsx(
             ``group_by="none"``. Cada op_data tiene las claves:
             full_name, document_number, address, phone,
             coordinator_name, jacket_number, cap_number.
-        group_by: ``"coordinator"``, ``"role"``, ``"coordinator_role"`` o ``"none"``.
+        group_by: ``"coordinator"``, ``"role"``, ``"coordinator_role"``,
+            ``"stage"``, ``"jornada"`` o ``"none"``.
         sort_by: ``"lastname"`` o ``"document"``.
 
     Returns:
@@ -726,6 +727,34 @@ def generate_planilla_xlsx(
                     event_date=event_date,
                     event_location=event_location,
                     sheet_label=STAGE_SHEET_LABELS.get(stage_key, stage_key.upper()),
+                    operators=ops,
+                    sort_by=sort_by,
+                    with_signatures=with_signatures,
+                )
+            )
+    elif group_by == "jornada":
+        # [JORNADAS] Agrupar por jornada (día) del evento: una hoja por día
+        # en orden cronológico. Un operador que trabajó varios días aparece
+        # una vez por jornada (cada hoja = un pago de ese día).
+        groups: dict[str, list[dict]] = {}
+        for op in operators:
+            jor_label = op.get("jornada_label") or "SIN JORNADA"
+            groups.setdefault(jor_label, []).append(op)
+
+        # Orden cronológico por jornada_orden (los labels no son sortables).
+        ordered = sorted(
+            groups.items(),
+            key=lambda kv: min(op.get("jornada_orden", 99) for op in kv[1]),
+        )
+        for jor_label, ops in ordered:
+            sheets_created.extend(
+                _render_pages(
+                    template_wb=template_wb,
+                    template_ws=template_ws,
+                    event_name=event_name,
+                    event_date=event_date,
+                    event_location=event_location,
+                    sheet_label=jor_label,
                     operators=ops,
                     sort_by=sort_by,
                     with_signatures=with_signatures,

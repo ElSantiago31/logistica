@@ -168,13 +168,34 @@ Import Excel: columna ETAPA (`operator_import.py:72`) - precedente para columna 
   10/10 aislado; referral_quota+referrals+status_change_500+operator_import 58 OK.
 - Nota: POST crear evento exige trailing slash (`/api/events/`) — 307 sin el.
 
-### SIGUIENTE PASO exacto (Fase 3c): NOMINA por jornada
-1. `routers/payroll.py` planilla/liquidacion: query param `jornada_id` (filtrar assignments por
-   jornada; None = todo el evento como hoy). Consulta lee Assignment.jornada_id.
-2. `group_by=jornada` opcional en planilla (clon del patron by_stage existente: seccion por
-   jornada con label/fecha + total; consolidado = suma).
-3. Tests: extender test_event_jornadas.py (o test_payroll) con: op con 2 jornadas a distinta
-   tarifa -> planilla por jornada cuadra y consolidado suma ambas; payroll sin jornada_id
-   retrocompatible.
-Luego Fases 4-6 frontend (checkin selector, payroll tabs, editor jornadas), 7 ya resuelta (validar), 8 pruebas E2E.
+### AVANCE FASE 3c (COMPLETADO): NOMINA POR JORNADA — FASE 3 (backend) CERRADA
+- `routers/payroll.py`:
+  - helper `_load_jornada_map`: {jornada_id: (label_hoja "DIA 1 — dd/mm/aaaa", orden)}.
+  - `GET /events/{id}/payable?jornada_id=`: filtra asignaciones al dia; cada fila lleva
+    `jornada_id` + `jornada_label`; totales recalculados sobre el filtro. 400 si jornada ajena.
+  - `GET /events/{id}/planilla-coordinador`: `group_by=jornada` (nueva opcion) + filtro
+    `jornada_id`; filenames `_porJornada` / `_soloDiaN`.
+- `services/planilla_excel.py`: rama group_by="jornada" — una hoja por dia en orden
+  cronologico (jornada_orden); el PDF hereda (convierte el mismo xlsx).
+- Tests: test_event_jornadas.py ahora 12/12 (payable por jornada cuadra 100k/150k/total
+  250k; planilla por jornada: 2 hojas ordenadas, op en ambas, filtro 1 hoja, 400 ajena).
+- Regresion payroll: test_payroll + payroll_checkin_role + consulta_role = 28 OK.
+
+### SIGUIENTE PASO exacto (Fase 4): FRONTEND CHECK-IN POR JORNADA
+Contexto: el backend ya expone TODO lo que el front necesita:
+- `GET /api/sync/events/{id}/offline-data` → `jornadas: [{id, fecha, label, orden}]` y
+  `jornada_id` en cada assignment. `GET /api/events/{id}` → bloque `jornadas`.
+1. `templates/admin/checkin.html` + su JS: si `data.jornadas.length > 1`, renderizar
+   selector de jornadas (botones tipo etapas, default = jornada de hoy o primera); el
+   check-in envia `jornada_id` activa; listado/contadores filtrados por jornada activa
+   (assignment.jornada_id); QR/buscar sigue igual (auto-vinculo backend si no va assignment_id).
+2. `frontend/js/sync.js` (PWA offline): al descargar bundle guardar `jornadas` en Dexie;
+   en el registro offline incluir `jornada_id` activa si el bundle la trae (stale = no la
+   envia; el backend resuelve por fecha del check_in_time).
+3. attendance-log (checkin.html seccion log): link CSV por jornada activa
+   (`attendance-log.csv?jornada_id=`).
+Tests manuales: evento multi-jornada en el PWA online y offline (devtools offline),
+check-in dia 1, simular otro dia, verificar 2 registros y planilla por jornada.
+Luego Fase 5 (payroll.html tabs por jornada usando payable?jornada_id y planilla group_by=jornada),
+Fase 6 (event_create/edit editor de jornadas), Fase 7 ya resuelta por backfill (validar), Fase 8 (21 escenarios).
 

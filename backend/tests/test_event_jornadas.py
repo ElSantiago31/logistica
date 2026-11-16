@@ -424,4 +424,133 @@ async def test_legacy_evento_sin_jornadas(client, db):
     assert log.jornada_id is None
 
 
+# ============================================================
+# [JORNADAS] Fase 3c: nómina por jornada
+# ============================================================
+import io as _io
+
+import openpyxl as _openpyxl
+
+
+@pytest.fixture
+async def pay_env(db: AsyncSession, client: AsyncClient):
+    """Evento de 2 jornadas; el op trabajó AMBAS a distinta tarifa
+    (100000 el Día 1, 150000 el Día 2) con check-in en las dos."""
+    await _mk_admin(db, "93001")
+    op = await _mk_operator(db, "93002")
+    await db.commit()
+    token = await _login(client, "93001")
+
+    resp = await client.post(
+        "/api/events/",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Congreso Dos Dias",
+            "location": "Centro Negocios",
+            "start_date": _co_day_at(0).isoformat(),
+            "end_date": _co_day_at(1, hour=18).isoformat(),
+            "jornadas": [
+                {"fecha": _co_day_at(0).isoformat(), "label": "Dia 1", "orden": 1},
+                {"fecha": _co_day_at(1).isoformat(), "label": "Dia 2", "orden": 2},
+            ],
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
+    ev = resp.json()
+    j1, j2 = [j["id"] for j in ev["jornadas"]]
+
+    hdr = {"Authorization": f"Bearer {token}"}
+    # Asignar a ambas jornadas con tarifas distintas (congeladas)
+    for jid, rate in ((j1, 100000.0), (j2, 150000.0)):
+        r_asg = await client.post(
+            f"/api/events/{ev['id']}/assign",
+            headers=hdr,
+            json={
+                "operator_ids": [str(op.id)],
+                "jornada_id": jid,
+                "rate_applied": rate,
+            },
+        )
+        assert r_asg.status_code == 200, r_asg.text
+        r_ci = await client.post(
+            f"/api/sync/events/{ev['id']}/check-in",
+            headers=hdr,
+            json={"operator_id": str(op.id), "jornada_id": jid, "method": "manual"},
+        )
+        assert r_ci.status_code == 200, r_ci.text
+
+    return {"event_id": ev["id"], "j1": j1, "j2": j2, "operator": op, "token": token}
+
+
+@pytest.mark.asyncio
+async def test_payable_por_jornada(client, pay_env):
+    """payable: filtro por jornada cuadra montos; sin filtro suma ambas."""
+    hdr = {"Authorization": f"Bearer {pay_env['token']}"}
+    base = f"/api/payroll/events/{pay_env['event_id']}/payable"
+
+    # Sin filtro: 2 turnos (uno por día), total = 100000 + 150000
+    r_all = await client.get(base, headers=hdr)
+    assert r_all.status_code == 200, r_all.text
+    data = r_all.json()
+    assert data["total"] == 2, data
+    assert data["total_payroll"] == 250000.0, data
+    assert {o["jornada_id"] for o in data["operators"]} == {pay_env["j1"], pay_env["j2"]}
+    assert all(o["jornada_label"] for o in data["operators"])
+
+    # Solo Día 1: 1 turno de 100000
+    r_j1 = await client.get(f"{base}?jornada_id={pay_env['j1']}", headers=hdr)
+    assert r_j1.status_code == 200, r_j1.text
+    d1 = r_j1.json()
+    assert d1["total"] == 1
+    assert d1["total_payroll"] == 100000.0
+    assert d1["operators"][0]["jornada_id"] == pay_env["j1"]
+    assert "DIA 1" in d1["operators"][0]["jornada_label"]
+
+    # Solo Día 2: 1 turno de 150000
+    r_j2 = await client.get(f"{base}?jornada_id={pay_env['j2']}", headers=hdr)
+    assert r_j2.status_code == 200, r_j2.text
+    assert r_j2.json()["total_payroll"] == 150000.0
+
+    # Jornada ajena → 400
+    r_bad = await client.get(f"{base}?jornada_id={uuid.uuid4()}", headers=hdr)
+    assert r_bad.status_code == 400, r_bad.text
+
+
+@pytest.mark.asyncio
+async def test_planilla_group_por_jornada(client, pay_env):
+    """planilla group_by=jornada: una hoja por día (orden cronológico) con el
+    operador en ambas; filtro jornada_id la reduce a ese día."""
+    hdr = {"Authorization": f"Bearer {pay_env['token']}"}
+    base = f"/api/payroll/events/{pay_env['event_id']}/planilla-coordinador"
+
+    # group_by=jornada → hojas DIA 1 y DIA 2
+    r = await client.get(f"{base}?group_by=jornada", headers=hdr)
+    assert r.status_code == 200, r.text
+    assert "spreadsheetml" in r.headers.get("content-type", "")
+    assert "_porJornada" in r.headers.get("Content-Disposition", "")
+    wb = _openpyxl.load_workbook(_io.BytesIO(r.content))
+    sheets = wb.sheetnames
+    assert len(sheets) == 2, sheets
+    i1 = next((i for i, s in enumerate(sheets) if "DIA 1" in s), None)
+    i2 = next((i for i, s in enumerate(sheets) if "DIA 2" in s), None)
+    assert i1 is not None and i2 is not None, sheets
+    assert i1 < i2, f"Orden cronológico roto: {sheets}"
+    # El operador aparece en ambas hojas (fila 9 = primer operador)
+    for s in (sheets[i1], sheets[i2]):
+        ws = wb[s]
+        assert ws["C9"].value == "Op", f"{s}: {ws['C9'].value}"
+
+    # Filtro jornada_id=Día 2 → una sola hoja, solo ese día
+    r_f = await client.get(f"{base}?group_by=jornada&jornada_id={pay_env['j2']}", headers=hdr)
+    assert r_f.status_code == 200, r_f.text
+    wb_f = _openpyxl.load_workbook(_io.BytesIO(r_f.content))
+    assert len(wb_f.sheetnames) == 1, wb_f.sheetnames
+    assert "DIA 2" in wb_f.sheetnames[0]
+    assert "_soloDia2" in r_f.headers.get("Content-Disposition", "")
+
+    # Jornada ajena → 400
+    r_bad = await client.get(f"{base}?jornada_id={uuid.uuid4()}", headers=hdr)
+    assert r_bad.status_code == 400, r_bad.text
+
+
 
