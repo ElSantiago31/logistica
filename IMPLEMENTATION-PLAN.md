@@ -215,19 +215,34 @@ Import Excel: columna ETAPA (`operator_import.py:72`) - precedente para columna 
 - Validacion: node --check OK; test render payroll (tabs + opcion planilla jornada); suite
   jornadas 14/14 + regresion payroll 19/19 OK.
 
-### SIGUIENTE PASO exacto (Fase 6): EDITOR DE JORNADAS EN EVENTOS
-1. `templates/admin/event_create.html`: nueva seccion "Jornadas (fechas del evento)" —
-   lista dinamica de inputs date con botones +fecha/-fecha; visible solo si el usuario la
-   despliega; VACIO = 1 jornada (= start_date, UX actual). Al enviar: `jornadas:
-   [{fecha: "<date>T08:00:00-05:00", label: "Dia N", orden: N}]`. Validar front: fechas
-   unicas y dentro de start/end (el backend deduplica y valida).
-2. `templates/admin/event_edit.html`: igual + precargar jornadas existentes del
-   `GET /api/events/{id}` (bloque jornadas); al guardar, PUT envia el array completo
-   (el backend reemplaza con proteccion 409 si una jornada eliminada tiene asignaciones
-   → mostrar el error tal cual).
-3. `event_detail.html` (opcional pero util): mostrar tarjeta/lista de jornadas del evento
-   (label + fecha + conteo de asignaciones por jornada si barato de calcular).
-Tests: extender test_event_jornadas (render create/edit contienen el editor; crear via API
-ya cubierto en 3a). Fase 7: validar compatibilidad (backfill ya resuelto — re-verificar
-eventos 1-fecha en UI tras Fases 4-6). Fase 8: suite 21 escenarios E2E.
+### AVANCE FASE 6 (COMPLETADO): EDITOR DE JORNADAS EN EVENTOS
+- `event_create.html`: seccion "📅 Jornadas" — filas dinamicas (input date + quitar), renumera
+  "Día N" automaticamente; VACIO = 1 jornada (= start_date, UX previa). Validacion front de
+  fechas repetidas; submit envia `jornadas: [{fecha ISO -05:00, label "Día N", orden N}]`.
+- `event_edit.html`: igual + precarga las jornadas existentes del GET /api/events/{id} (solo
+  si >1); PUT envia el array completo — el backend reemplaza con proteccion 409 si una
+  jornada eliminada tiene asignaciones (error mostrado tal cual en el toast).
+- `event_detail.html`: bloque "📅 Jornadas (N días)" en el resumen del evento (labels+fechas)
+  solo en multi-dia.
+- Validacion: node --check OK en los 3 templates; tests render create/edit + suite 16/16.
+
+### AVANCE FASE 7 (COMPLETADO): COMPATIBILIDAD EVENTOS 1 FECHA
+- Backfill (3a) garantiza 1 jornada por evento; todas las UIs nuevas muestran sus
+  selectores SOLO si >1 jornada (hidden por defecto).
+- Test dedicado: evento creado SIN jornadas → 1 jornada automatica; paginas
+  checkin/payroll/edit/detail renderizan 200 igual que antes. Suite 16/16.
+
+### SIGUIENTE PASO exacto (Fase 8): SUITE E2E 21 ESCENARIOS
+Consolidar los escenarios ya cubiertos en `test_event_jornadas.py` (16 tests) contra la
+lista de 21 del plan original (seccion de diseno Fase 2 arriba); anadir los faltantes.
+Candidatos faltantes probables:
+1. quick-add con jornada_id explicita (backend 3b cubierto; añadir assert UI payload).
+2. coordinator admit con jornada (coordinator.py pasa jornada_id — test API).
+3. batch offline de un dispositivo con bundle STALE (sin jornada_id ni jornadas) en evento
+   multi-jornada → resolucion por fecha del check_in_time (test con fechas de otros dias).
+4. planilla CSV/log de jornada inexistente en evento uni-jornada → 400 o vacio.
+5. needs por jornada en offline-data (`staff_needs.jornada_id` ya expuesto? verificar).
+Al cerrar: marcar IMPLEMENTATION-PLAN jornadas COMPLETO, tag/git log resumen, deploy VPS
+(git pull + docker compose -f docker-compose.prod.yml up -d --build) y prueba humo manual
+en produccion (crear evento 2 jornadas → asignar → check-in día 1 → planilla por jornada).
 

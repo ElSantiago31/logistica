@@ -60,6 +60,20 @@
                     <textarea id="notes" rows="2" class="w-full border rounded-lg px-3 py-2"></textarea>
                 </div>
             </div>
+            <!-- [JORNADAS] Fechas del evento (multi-día). Al guardar se reemplazan:
+                 no se puede eliminar una jornada que ya tiene asignaciones (el backend
+                 lo bloquea con 409 para proteger el histórico). -->
+            <div class="bg-white rounded-lg shadow p-6 space-y-3">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <h2 class="text-lg font-semibold text-gray-800">📅 Jornadas (eventos de varios días)</h2>
+                        <p class="text-xs text-gray-500">Una jornada por día del evento. Cada jornada gestiona su personal, check-in y nómina por separado. Sin jornadas = 1 jornada (la fecha de inicio).</p>
+                    </div>
+                    <button type="button" onclick="addJornadaRow()" class="text-blue-600 hover:text-blue-800 text-sm font-medium whitespace-nowrap">+ Agregar jornada</button>
+                </div>
+                <div id="jornadaRows" class="space-y-2"></div>
+                <p id="jornadaHint" class="text-[11px] text-gray-400">Sin jornadas definidas el evento tiene 1 jornada (la fecha de inicio).</p>
+            </div>
             <!-- Staff System Assignments (checkin — incluye gestión de indumentaria) -->
             <div class="bg-white rounded-lg shadow p-6 space-y-4">
                 <h2 class="text-lg font-semibold text-gray-800">Personal del Sistema</h2>
@@ -121,6 +135,48 @@ function getToken(){return localStorage.getItem('access_token');}
 function updateEndDateMin(){
     const sd=document.getElementById('start_date').value;
     if(sd) document.getElementById('end_date').min=sd;
+}
+
+// ============================================================
+// [JORNADAS] Editor de jornadas (eventos multi-día)
+// ============================================================
+function addJornadaRow(dateStr=''){
+    const wrap=document.getElementById('jornadaRows');
+    const row=document.createElement('div');
+    row.className='jornada-row grid grid-cols-[110px_1fr_40px] gap-2 items-center';
+    row.innerHTML=`
+        <span class="text-xs font-semibold text-gray-500" data-label>Día 1</span>
+        <input type="date" class="jornada-fecha border rounded-lg px-3 py-2 text-sm" value="${dateStr}" onchange="renumberJornadas()">
+        <button type="button" onclick="removeJornadaRow(this)" class="text-red-500 hover:text-red-700 text-lg justify-self-center" title="Quitar jornada">✕</button>`;
+    wrap.appendChild(row);
+    renumberJornadas();
+}
+function removeJornadaRow(btn){
+    btn.closest('.jornada-row').remove();
+    renumberJornadas();
+}
+function renumberJornadas(){
+    document.querySelectorAll('#jornadaRows .jornada-row').forEach((r,i)=>{
+        r.querySelector('[data-label]').textContent='Día '+(i+1);
+    });
+    const hint=document.getElementById('jornadaHint');
+    const n=document.querySelectorAll('#jornadaRows .jornada-row').length;
+    if(hint) hint.textContent = n===0
+        ? 'Sin jornadas definidas el evento tiene 1 jornada (la fecha de inicio).'
+        : n+' jornada(s): el personal, el check-in y la nómina se gestionan por día.';
+}
+// Fechas del editor → formato del backend (ISO, 8:00 am Bogotá).
+function collectJornadas(){
+    const out=[];
+    document.querySelectorAll('#jornadaRows .jornada-row').forEach((r,i)=>{
+        const f=r.querySelector('.jornada-fecha').value;
+        if(f) out.push({fecha:f+'T08:00:00-05:00',label:'Día '+(i+1),orden:i+1});
+    });
+    return out;
+}
+function _jornadasDuplicadas(){
+    const ds=collectJornadas().map(j=>j.fecha.slice(0,10));
+    return new Set(ds).size!==ds.length;
 }
 let roles=[];
 
@@ -389,6 +445,16 @@ async function loadEvent(){
         const ed=new Date(ev.end_date);
         document.getElementById('end_date').value=toLocalInput(ed);
     }
+    // [JORNADAS] precargar jornadas existentes (multi-día). Nota: el PUT
+    // reemplaza el listado completo; eliminar una jornada con asignaciones
+    // lo bloquea el backend con 409 (histórico protegido).
+    if(ev.jornadas && ev.jornadas.length>1){
+        const toDateInput=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+        ev.jornadas.forEach(j=>{
+            const d=j.fecha?new Date(j.fecha):null;
+            addJornadaRow(d&&!isNaN(d)?toDateInput(d):'');
+        });
+    }
     // Load existing staff needs
     await loadRoles();
     if(ev.staff_needs&&ev.staff_needs.length){
@@ -412,6 +478,8 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
     const sd=document.getElementById('start_date').value;
     const ed=document.getElementById('end_date').value;
     if(sd&&ed&&ed<sd){showToast('La fecha de fin debe ser posterior a la fecha de inicio','bg-red-500');return;}
+    // [JORNADAS] validar fechas repetidas antes de enviar
+    if(_jornadasDuplicadas()){showToast('Hay jornadas con la misma fecha (cada día debe ser único)','bg-red-500');return;}
     const token=getToken();
     const staffNeeds=[];
     document.querySelectorAll('#staffRows > div').forEach(row=>{
@@ -432,7 +500,8 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
         client_phone:document.getElementById('client_phone').value||null,
         notes:document.getElementById('notes').value||null,
         staff_needs:staffNeeds,
-        coordinator_quotas:collectQuotas()
+        coordinator_quotas:collectQuotas(),
+        jornadas:collectJornadas()  // [JORNADAS] PUT reemplaza (409 si una eliminada tiene asignaciones)
     };
     try{
         const res=await fetch(`/api/events/${EVENT_ID}`,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});

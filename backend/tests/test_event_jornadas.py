@@ -581,4 +581,48 @@ async def test_payroll_page_render_con_jornadas(client, jor_env):
     assert "downloadPlanillaCoordinador('jornada'" in resp.text
 
 
+@pytest.mark.asyncio
+async def test_event_pages_render_editor_jornadas(client, jor_env):
+    """[JORNADAS F6] Crear/editar evento incluyen el editor de jornadas
+    (el JS lo activa; vacío = 1 jornada = UX previa)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    r_new = await client.get("/admin/events/create", headers=hdr, follow_redirects=True)
+    assert r_new.status_code == 200, r_new.text[:300]
+    assert 'id="jornadaRows"' in r_new.text
+    assert "collectJornadas()" in r_new.text
+    r_edit = await client.get(
+        f"/admin/events/{jor_env['event_id']}/edit", headers=hdr, follow_redirects=True)
+    assert r_edit.status_code == 200, r_edit.text[:300]
+    assert 'id="jornadaRows"' in r_edit.text
+    assert "collectJornadas()" in r_edit.text
+
+
+@pytest.mark.asyncio
+async def test_f7_unijornada_ui_compat(client, db):
+    """[JORNADAS F7] Evento de 1 fecha (sin jornadas en el payload): el backend
+    crea 1 jornada automática y todas las páginas siguen funcionando igual
+    (los selectores/tabs quedan ocultos — el JS solo los activa si >1)."""
+    await _mk_admin(db, "94001")
+    await db.commit()
+    token = await _login(client, "94001")
+    hdr = {"Authorization": f"Bearer {token}"}
+    resp = await client.post("/api/events/", headers=hdr, json={
+        "name": "Evento Un Dia F7",
+        "location": "Parque Central",
+        "start_date": _co_day_at(0).isoformat(),
+        "end_date": _co_day_at(0, hour=18).isoformat(),
+    })
+    assert resp.status_code in (200, 201), resp.text
+    ev = resp.json()
+    assert len(ev.get("jornadas", [])) == 1, ev.get("jornadas")  # 1 jornada automática
+    for path in ("checkin", "payroll", "edit"):
+        r = await client.get(
+            f"/admin/events/{ev['id']}/{path}", headers=hdr, follow_redirects=True)
+        assert r.status_code == 200, f"{path}: {r.status_code}"
+    # El detalle también renderiza (sin bloque de jornadas multi-día)
+    r_detail = await client.get(
+        f"/admin/events/{ev['id']}", headers=hdr, follow_redirects=True)
+    assert r_detail.status_code == 200
+
+
 
