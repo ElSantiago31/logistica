@@ -41,11 +41,18 @@ class SyncSession(BaseModel):
 
 
 class AttendanceLog(BaseModel):
-    """Registro de asistencia/ingreso de operadores a eventos."""
+    """Registro de asistencia/ingreso de operadores a eventos.
+
+    [JORNADAS] Un registro por (evento, jornada, operador): un operador que
+    trabaja varios días del mismo evento tiene UN registro POR DÍA, cada uno
+    independiente (el check-in del día 1 nunca se toca al gestionar el día 2).
+    jornada_id NULL = jornada por defecto (compatibilidad eventos de 1 fecha).
+    """
     __tablename__ = "attendance_log"
     __table_args__ = (
         UniqueConstraint(
-            "event_id", "operator_id", name="uq_attendance_event_operator",
+            "event_id", "operator_id", "jornada_id",
+            name="uq_attendance_event_jornada_operator",
         ),
     )
 
@@ -54,6 +61,9 @@ class AttendanceLog(BaseModel):
     )
     operator_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("operators.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    jornada_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("event_jornadas.id", ondelete="CASCADE"), nullable=True, index=True,
     )
     assignment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("event_assignments.id", ondelete="SET NULL"), nullable=True,
@@ -81,6 +91,7 @@ class AttendanceLog(BaseModel):
     operator = relationship("Operator")
     assignment = relationship("EventAssignment")
     verifier = relationship("User", foreign_keys=[verified_by])
+    jornada = relationship("EventJornada")
 
     def __repr__(self):
         return f"<Attendance event={self.event_id} op={self.operator_id}>"

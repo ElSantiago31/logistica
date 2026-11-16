@@ -20,6 +20,37 @@ STAGE_LABELS: dict[str, str] = {
 }
 
 
+class EventJornada(BaseModel):
+    """Jornada (fecha) de un evento multi-día.
+
+    Un evento con varias jornadas gestiona personal, asistencia y nómina por
+    jornada. La jornada CONTIENE etapas: needs/assignments/quotas siguen
+    teniendo ``stage`` DENTRO de una jornada (un día puede tener previa y
+    evento). Eventos existentes: backfill con 1 jornada (= start_date).
+    """
+    __tablename__ = "event_jornadas"
+    __table_args__ = (
+        Index(
+            "uq_event_jornada_fecha",
+            "event_id", "fecha",
+            unique=True,
+        ),
+    )
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, comment="Fecha de la jornada")
+    label: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="Etiqueta display (ej: Día 1)")
+    orden: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Relationships
+    event = relationship("Event", back_populates="jornadas")
+
+    def __repr__(self):
+        return f"<EventJornada event={self.event_id} fecha={self.fecha}>"
+
+
 class Event(BaseModel):
     """Eventos configurados por coordinadores."""
     __tablename__ = "events"
@@ -46,6 +77,7 @@ class Event(BaseModel):
 
     # Relationships
     creator = relationship("User", foreign_keys=[created_by])
+    jornadas = relationship("EventJornada", back_populates="event", cascade="all, delete-orphan", order_by="EventJornada.orden")
     incidents = relationship("OperatorIncident", back_populates="event", cascade="all, delete-orphan")
     staff_needs = relationship("EventStaffNeed", back_populates="event", cascade="all, delete-orphan")
     assignments = relationship("EventAssignment", back_populates="event", cascade="all, delete-orphan")
@@ -79,10 +111,16 @@ class EventStaffNeed(BaseModel):
         nullable=False, index=True,
         comment="Etapa: previa | avanzada | evento | desmontaje",
     )
+    # Jornada (fecha) a la que pertenece este need. NULL = jornada por defecto
+    # del evento (compatibilidad: eventos de una sola fecha).
+    jornada_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("event_jornadas.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
 
     # Relationships
     event = relationship("Event", back_populates="staff_needs")
     role = relationship("Role", back_populates="event_staff_needs")
+    jornada = relationship("EventJornada")
 
     def __repr__(self):
         return f"<EventStaffNeed event={self.event_id} role={self.role_id} stage={self.stage} qty={self.quantity_needed}>"
@@ -202,11 +240,18 @@ class EventAssignment(BaseModel):
         nullable=False, index=True,
         comment="Etapa: previa | avanzada | evento | desmontaje",
     )
+    # Jornada (fecha) de la asignación. NULL = jornada por defecto.
+    # La combinación (evento, jornada, etapa, operador) es única a nivel de
+    # servicio (mismo dedup que hoy con stage).
+    jornada_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("event_jornadas.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
 
     # Relationships
     event = relationship("Event", back_populates="assignments")
     operator = relationship("Operator", back_populates="event_assignments", foreign_keys=[operator_id])
     role = relationship("Role")
+    jornada = relationship("EventJornada")
     programmed_by_operator = relationship("Operator", foreign_keys=[programmed_by_operator_id])
     admitted_by_operator = relationship("Operator", foreign_keys=[admitted_by_operator_id])
 
@@ -293,10 +338,15 @@ class EventCoordinatorQuota(BaseModel):
         nullable=False,
         comment="Etapa: previa | avanzada | evento | desmontaje",
     )
+    # Jornada (fecha) del cupo. NULL = jornada por defecto del evento.
+    jornada_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("event_jornadas.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
 
     # Relationships
     event = relationship("Event", back_populates="coordinator_quotas")
     coordinator_operator = relationship("Operator", foreign_keys=[coordinator_operator_id])
+    jornada = relationship("EventJornada")
 
     def __repr__(self):
         return f"<EventCoordinatorQuota event={self.event_id} coord={self.coordinator} stage={self.stage} quota={self.quota}>"

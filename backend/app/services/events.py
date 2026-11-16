@@ -36,6 +36,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.events import (
     Event, EventStaffNeed, EventAssignment, EventAuditLog, EventCoordinatorQuota,
+    EventJornada,
     EVENT_STAGES, DEFAULT_STAGE,
 )
 from fastapi import HTTPException
@@ -272,12 +273,40 @@ async def create_event(db: AsyncSession, data: EventCreate, user_id: uuid.UUID) 
     db.add(event)
     await db.flush()
 
+    # [JORNADAS] Crear jornadas del evento. Sin payload → 1 jornada por
+    # defecto (= start_date): comportamiento actual para eventos de 1 fecha.
+    jornada_ids: dict = {}
+    if getattr(data, "jornadas", None):
+        for idx, j in enumerate(data.jornadas):
+            jor = EventJornada(
+                event_id=event.id, fecha=j.fecha, label=j.label,
+                orden=j.orden or idx,
+            )
+            db.add(jor)
+            await db.flush()
+            jornada_ids[jor.fecha.date()] = jor.id
+    else:
+        jor = EventJornada(event_id=event.id, fecha=data.start_date, orden=0)
+        db.add(jor)
+        await db.flush()
+        jornada_ids[jor.fecha.date()] = jor.id
+    default_jornada_id = next(iter(jornada_ids.values()))
+
+    def _resolve_jornada(jornada_id):
+        """Valida que la jornada pertenezca a este evento; None → default."""
+        if jornada_id is None:
+            return default_jornada_id
+        if jornada_id not in jornada_ids.values():
+            raise HTTPException(400, "jornada_id no pertenece a este evento")
+        return jornada_id
+
     staff_summary = []
-    # Merge defensivo: duplicados (role_id, stage) en el payload se suman.
+    # Merge defensivo: duplicados (role_id, stage, jornada) en el payload se suman.
     merged_needs: dict[tuple, dict] = {}
     for need in data.staff_needs:
         stage = need.stage or DEFAULT_STAGE
-        key = (need.role_id, stage)
+        jid = _resolve_jornada(getattr(need, "jornada_id", None))
+        key = (need.role_id, stage, jid)
         if key in merged_needs:
             merged_needs[key]["quantity_needed"] += need.quantity_needed
             continue
@@ -287,6 +316,7 @@ async def create_event(db: AsyncSession, data: EventCreate, user_id: uuid.UUID) 
             "rate_per_shift": need.rate_per_shift,
             "education_level": need.education_level,
             "stage": stage,
+            "jornada_id": jid,
         }
     for m in merged_needs.values():
         sn = EventStaffNeed(event_id=event.id, **m)
@@ -294,6 +324,7 @@ async def create_event(db: AsyncSession, data: EventCreate, user_id: uuid.UUID) 
         staff_summary.append({
             "role_id": str(m["role_id"]), "qty": m["quantity_needed"],
             "education_level": m["education_level"], "stage": m["stage"],
+            "jornada_id": str(m["jornada_id"]),
         })
 
     # Coordinator quotas (nuevo flujo)
@@ -335,6 +366,7 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
     # Handle staff_needs and coordinator_quotas separately
     staff_needs_data = update_data.pop('staff_needs', None)
     coordinator_quotas_data = update_data.pop('coordinator_quotas', None)
+    jornadas_data = update_data.pop('jornadas', None)
 
     # Track changed fields (normalize datetimes to avoid false positives)
     changed_fields = {}
@@ -395,10 +427,22 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
         await db.flush()
 
         # Merge defensivo: duplicados (role_id, stage) en el payload se suman.
+        # [JORNADAS] la clave incluye la jornada (validada contra el evento).
+        jor_r = await db.execute(
+            select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
+        )
+        event_jornadas = jor_r.scalars().all()
+        valid_jids = {j.id for j in event_jornadas}
+        default_jid = event_jornadas[0].id if event_jornadas else None
         merged: dict[tuple, dict] = {}
         for need in staff_needs_data:
             stage = need.get('stage') or DEFAULT_STAGE
-            key = (need['role_id'], stage)
+            jid = need.get('jornada_id')
+            if jid is not None and jid not in valid_jids:
+                raise HTTPException(400, "jornada_id no pertenece a este evento")
+            if jid is None:
+                jid = default_jid
+            key = (need['role_id'], stage, jid)
             if key in merged:
                 merged[key]['quantity_needed'] += need['quantity_needed']
                 continue
@@ -408,6 +452,7 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
                 'rate_per_shift': need.get('rate_per_shift'),
                 'education_level': need.get('education_level'),
                 'stage': stage,
+                'jornada_id': jid,
             }
 
         new_staff = []
@@ -446,6 +491,62 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
             changed_fields["coordinator_quotas"] = {"antes": old_quotas, "despues": new_quotas}
             if action == "updated" and not changed_fields.get("staff_needs"):
                 action = "staff_updated"
+
+    # [JORNADAS] Reemplazo de jornadas (patrón staff_needs). Protección del
+    # histórico: NO se puede quitar una jornada que ya tiene asignaciones.
+    if jornadas_data is not None:
+        old_jor_r = await db.execute(
+            select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
+        )
+        old_jornadas = old_jor_r.scalars().all()
+
+        # Normalizar payload a dicts con fecha.date()
+        norm: dict = {}
+        for idx, j in enumerate(jornadas_data):
+            jd = j if isinstance(j, dict) else j
+            f = jd.get('fecha') if isinstance(jd, dict) else getattr(jd, 'fecha')
+            fd = f.date() if hasattr(f, 'date') else f
+            if fd in norm:
+                raise HTTPException(400, "Hay jornadas con fechas duplicadas")
+            norm[fd] = {
+                "fecha": f,
+                "label": jd.get('label') if isinstance(jd, dict) else getattr(jd, 'label', None),
+                "orden": (jd.get('orden') if isinstance(jd, dict) else getattr(jd, 'orden', 0)) or idx,
+            }
+
+        # Jornadas en uso (con asignaciones) no se pueden quitar.
+        for j in old_jornadas:
+            if j.fecha.date() in norm:
+                continue
+            used = await db.execute(
+                select(func.count(EventAssignment.id)).where(EventAssignment.jornada_id == j.id)
+            )
+            if (used.scalar() or 0) > 0:
+                raise HTTPException(
+                    409,
+                    f"La jornada del {j.fecha.date()} tiene asignaciones y no puede eliminarse",
+                )
+
+        # Reusar fila existente si la fecha se mantiene (conserva id);
+        # borrar las que ya no están; crear las nuevas.
+        for j in old_jornadas:
+            fd = j.fecha.date()
+            if fd in norm:
+                jd = norm.pop(fd)
+                j.label = jd["label"]
+                j.orden = jd["orden"]
+            else:
+                await db.delete(j)
+        await db.flush()
+        for jd in norm.values():
+            db.add(EventJornada(
+                event_id=event_id, fecha=jd["fecha"], label=jd["label"], orden=jd["orden"],
+            ))
+        await db.flush()
+        changed_fields["jornadas"] = {
+            "antes": [str(j.fecha) for j in old_jornadas],
+            "despues": [str(j.get('fecha')) for j in jornadas_data],
+        }
 
     # Audit log
     if user_id and changed_fields:
@@ -488,7 +589,10 @@ async def get_event(db: AsyncSession, event_id: uuid.UUID) -> Optional[dict]:
     """Get event with staff needs and computed totals. Auto-updates status based on dates."""
     result = await db.execute(
         select(Event)
-        .options(selectinload(Event.staff_needs).selectinload(EventStaffNeed.role))
+        .options(
+            selectinload(Event.staff_needs).selectinload(EventStaffNeed.role),
+            selectinload(Event.jornadas),
+        )
         .where(Event.id == event_id)
     )
     event = result.scalar_one_or_none()
@@ -524,7 +628,19 @@ async def get_event(db: AsyncSession, event_id: uuid.UUID) -> Optional[dict]:
             "rate_per_shift": sn.rate_per_shift,
             "education_level": sn.education_level,
             "stage": sn.stage or DEFAULT_STAGE,
+            "jornada_id": sn.jornada_id,
         })
+
+    # [JORNADAS] lista ordenada del evento (1 por defecto en eventos 1-fecha).
+    jornadas = [
+        {
+            "id": j.id,
+            "fecha": j.fecha,
+            "label": j.label,
+            "orden": j.orden,
+        }
+        for j in sorted(event.jornadas, key=lambda x: (x.orden, x.fecha))
+    ]
 
     # Coordinator quotas con conteo used/available (nuevo flujo).
     coord_quotas_r = await db.execute(
@@ -549,6 +665,7 @@ async def get_event(db: AsyncSession, event_id: uuid.UUID) -> Optional[dict]:
             "coordinator": q.coordinator,
             "quota": q.quota,
             "stage": q.stage or DEFAULT_STAGE,
+            "jornada_id": q.jornada_id,
             "used": used,
             "available": available,
         })
@@ -583,6 +700,7 @@ async def get_event(db: AsyncSession, event_id: uuid.UUID) -> Optional[dict]:
         "client_phone": event.client_phone,
         "notes": event.notes,
         "staff_needs": staff_needs,
+        "jornadas": jornadas,
         "coordinator_quotas": coordinator_quotas,
         "total_staff_needed": total_needed,
         "total_confirmed": total_confirmed,

@@ -20,6 +20,22 @@ class DeleteEventRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 
+# --- Jornada (fecha de evento multi-día) ---
+class JornadaCreate(BaseModel):
+    fecha: datetime = Field(description="Fecha de la jornada")
+    label: Optional[str] = Field(None, max_length=50, description="Etiqueta display (ej: Día 1)")
+    orden: int = Field(0, ge=0)
+
+
+class JornadaResponse(BaseModel):
+    id: uuid.UUID
+    fecha: datetime
+    label: Optional[str] = None
+    orden: int = 0
+
+    model_config = {"from_attributes": True}
+
+
 # --- Staff Need ---
 class StaffNeedCreate(BaseModel):
     role_id: uuid.UUID
@@ -27,6 +43,7 @@ class StaffNeedCreate(BaseModel):
     rate_per_shift: Optional[float] = None
     education_level: Optional[str] = Field(None, description="Nivel educativo minimo requerido")
     stage: str = Field(DEFAULT_STAGE, pattern=_STAGE_PATTERN, description="Etapa: previa|avanzada|evento|desmontaje")
+    jornada_id: Optional[uuid.UUID] = Field(None, description="Jornada (fecha). Null = jornada por defecto")
 
 
 class StaffNeedResponse(BaseModel):
@@ -38,6 +55,7 @@ class StaffNeedResponse(BaseModel):
     rate_per_shift: Optional[float]
     education_level: Optional[str] = None
     stage: str = DEFAULT_STAGE
+    jornada_id: Optional[uuid.UUID] = None
 
     model_config = {"from_attributes": True}
 
@@ -55,6 +73,7 @@ class CoordinatorQuotaCreate(BaseModel):
     coordinator_name: Optional[str] = Field(None, max_length=200, description="Nombre legacy (texto libre, sin FK)")
     quota: int = Field(ge=0, description="Cupo informativo (no bloquea la asignación)")
     stage: str = Field(DEFAULT_STAGE, pattern=_STAGE_PATTERN, description="Etapa: previa|avanzada|evento|desmontaje")
+    jornada_id: Optional[uuid.UUID] = Field(None, description="Jornada (fecha). Null = jornada por defecto")
 
     @model_validator(mode='after')
     def validate_coordinator(self):
@@ -92,11 +111,18 @@ class EventCreate(BaseModel):
     notes: Optional[str] = None
     staff_needs: List[StaffNeedCreate] = []
     coordinator_quotas: List[CoordinatorQuotaCreate] = []
+    # [JORNADAS] Fechas del evento. Vacío → 1 jornada por defecto (= start_date),
+    # comportamiento actual para eventos de una sola fecha.
+    jornadas: List[JornadaCreate] = []
 
     @model_validator(mode='after')
     def validate_dates(self):
         if self.end_date <= self.start_date:
             raise ValueError('La fecha de fin debe ser posterior a la fecha de inicio')
+        # Dedup defensivo de fechas de jornada (mismo día → error claro).
+        fechas = [j.fecha.date() for j in self.jornadas]
+        if len(fechas) != len(set(fechas)):
+            raise ValueError('Hay jornadas con fechas duplicadas')
         return self
 
 
@@ -115,6 +141,9 @@ class EventUpdate(BaseModel):
     status: Optional[str] = Field(None, pattern="^(draft|published|in_progress|completed|cancelled)$")
     staff_needs: Optional[List[StaffNeedCreate]] = None
     coordinator_quotas: Optional[List[CoordinatorQuotaCreate]] = None
+    # [JORNADAS] Reemplazo completo de las jornadas del evento (como
+    # staff_needs). Solo se permiten quitar jornadas SIN asignaciones.
+    jornadas: Optional[List[JornadaCreate]] = None
 
 
 class EventResponse(BaseModel):
@@ -134,6 +163,7 @@ class EventResponse(BaseModel):
     client_phone: Optional[str]
     notes: Optional[str]
     staff_needs: List[StaffNeedResponse] = []
+    jornadas: List[JornadaResponse] = []
     coordinator_quotas: List[CoordinatorQuotaResponse] = []
     total_staff_needed: int = 0
     total_confirmed: int = 0
