@@ -202,16 +202,32 @@ Import Excel: columna ETAPA (`operator_import.py:72`) - precedente para columna 
 - Validacion: JS del template `node --check` OK; sync.js OK; test render pagina checkin OK;
   suite jornadas 13/13.
 
-### SIGUIENTE PASO exacto (Fase 5): PAYROLL UI POR JORNADA
-1. `templates/admin/payroll.html`: al cargar, `GET /api/events/{id}` → bloque `jornadas`; si
-   >1, renderizar tabs/filtro de jornadas (mismo estilo del check-in). Tab activa añade
-   `?jornada_id=` a `GET /api/payroll/events/{id}/payable` y los totales/kpis quedan por dia
-   (+ opcion "Todas" que muestra el consolidado = suma).
-2. Boton/selector de planilla: anadir `group_by=jornada` (opciones existentes: coordinator/
-   role/coordinator_role/stage/none) y `jornada_id` de la tab activa (ver routers/payroll.py
-   `_PLANILLA_GROUP_BY`); etiqueta de tab = `jornada_label` del payable ("DIA 1 — dd/mm/aaaa").
-3. Verificar: payroll.js de la pagina usa `payable` para la tabla/firmas — las firmas/pagos
-   siguen por assignment (ya por jornada); no cambiar logica de firma.
-Tests: extender test_event_jornadas (render payroll OK) + manual en browser.
-Luego Fase 6 (event_create/edit editor de jornadas), Fase 7 validar (backfill ya resuelto), Fase 8 (21 escenarios E2E).
+### AVANCE FASE 5 (COMPLETADO): NOMINA UI POR JORNADA
+- `templates/admin/payroll.html`:
+  - Tabs de jornada bajo el header (`#jornada-tabs`, solo multi-día): "Todas" (consolidado,
+    default) + una por día. Al cambiar tab → `payable?jornada_id=` (tabla + KPIs recalculan).
+  - Dropdown Planilla: nueva seccion "Por jornada" (Apellido/Cedula × Excel/PDF →
+    group_by=jornada). La tab activa anade `jornada_id` a TODAS las descargas (coordinador/
+    rol/etapa/jornada/lista unica).
+  - Tabla: badge "📅 DIA n" junto al de etapa (visible en consolidado "Todas").
+  - Init: `loadJornadas()` (GET /api/events/{id} → bloque jornadas) antes de loadPayroll.
+- Firmas/pagos: sin cambios (ya son por assignment = por jornada).
+- Validacion: node --check OK; test render payroll (tabs + opcion planilla jornada); suite
+  jornadas 14/14 + regresion payroll 19/19 OK.
+
+### SIGUIENTE PASO exacto (Fase 6): EDITOR DE JORNADAS EN EVENTOS
+1. `templates/admin/event_create.html`: nueva seccion "Jornadas (fechas del evento)" —
+   lista dinamica de inputs date con botones +fecha/-fecha; visible solo si el usuario la
+   despliega; VACIO = 1 jornada (= start_date, UX actual). Al enviar: `jornadas:
+   [{fecha: "<date>T08:00:00-05:00", label: "Dia N", orden: N}]`. Validar front: fechas
+   unicas y dentro de start/end (el backend deduplica y valida).
+2. `templates/admin/event_edit.html`: igual + precargar jornadas existentes del
+   `GET /api/events/{id}` (bloque jornadas); al guardar, PUT envia el array completo
+   (el backend reemplaza con proteccion 409 si una jornada eliminada tiene asignaciones
+   → mostrar el error tal cual).
+3. `event_detail.html` (opcional pero util): mostrar tarjeta/lista de jornadas del evento
+   (label + fecha + conteo de asignaciones por jornada si barato de calcular).
+Tests: extender test_event_jornadas (render create/edit contienen el editor; crear via API
+ya cubierto en 3a). Fase 7: validar compatibilidad (backfill ya resuelto — re-verificar
+eventos 1-fecha en UI tras Fases 4-6). Fase 8: suite 21 escenarios E2E.
 

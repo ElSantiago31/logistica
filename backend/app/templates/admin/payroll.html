@@ -232,6 +232,14 @@
                 <h1 class="text-2xl font-bold" style="color:#5d4224;">Nómina del Evento</h1>
             </div>
             <p id="event-name" class="text-gray-500 text-sm ml-1">Cargando...</p>
+
+            <!-- [JORNADAS] Tabs por jornada (día) — solo eventos multi-día.
+                 "Todas" = consolidado del evento (suma de todos los días). -->
+            <div id="jornada-tabs" class="flex flex-wrap items-center gap-2 mt-3 mb-1 hidden no-print">
+                <span class="text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">📅 Jornada</span>
+                <div id="jornada-tab-btns" class="flex flex-wrap items-center gap-2"></div>
+                <span id="jornada-tab-hint" class="text-xs text-gray-400"></span>
+            </div>
         </div>
         <div class="flex gap-2 items-center no-print">
             <div class="relative" id="planilla-dropdown-wrap">
@@ -320,6 +328,24 @@
                         <span class="flex gap-1">
                             <button onclick="downloadPlanillaCoordinador('stage','document','xlsx')" class="px-2 py-1 text-xs rounded bg-green-600 text-white hover:bg-green-700" title="Excel">Excel</button>
                             <button onclick="downloadPlanillaCoordinador('stage','document','pdf')" class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700" title="PDF">PDF</button>
+                        </span>
+                    </div>
+                    <!-- [JORNADAS] Una hoja por día del evento (orden cronológico).
+                         Respeta la tab de jornada activa: con "Todas" genera una
+                         hoja por día; con un día activo solo ese día. -->
+                    <div class="px-3 py-1.5 text-xs font-bold text-gray-500 uppercase border-b border-gray-100 border-t">Por jornada</div>
+                    <div class="flex justify-between items-center px-3 py-2 hover:bg-amber-50">
+                        <span class="text-sm text-gray-700">Por <b>Apellido</b></span>
+                        <span class="flex gap-1">
+                            <button onclick="downloadPlanillaCoordinador('jornada','lastname','xlsx')" class="px-2 py-1 text-xs rounded bg-green-600 text-white hover:bg-green-700" title="Excel">Excel</button>
+                            <button onclick="downloadPlanillaCoordinador('jornada','lastname','pdf')" class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700" title="PDF">PDF</button>
+                        </span>
+                    </div>
+                    <div class="flex justify-between items-center px-3 py-2 hover:bg-amber-50">
+                        <span class="text-sm text-gray-700">Por <b>Cédula</b></span>
+                        <span class="flex gap-1">
+                            <button onclick="downloadPlanillaCoordinador('jornada','document','xlsx')" class="px-2 py-1 text-xs rounded bg-green-600 text-white hover:bg-green-700" title="Excel">Excel</button>
+                            <button onclick="downloadPlanillaCoordinador('jornada','document','pdf')" class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700" title="PDF">PDF</button>
                         </span>
                     </div>
                     <div class="px-3 py-1.5 text-xs font-bold text-gray-500 uppercase border-b border-gray-100 border-t">Lista única</div>
@@ -804,6 +830,9 @@ async function downloadPlanillaCoordinador(groupBy = 'coordinator', sortBy = 'la
         const stageSelect = document.getElementById('planilla-stage-filter');
         const stageFilter = stageSelect ? stageSelect.value : '';
         if (stageFilter) params.append('stage', stageFilter);
+        // [JORNADAS] la tab activa filtra la planilla a ese día (todas las
+        // opciones de descarga: coordinador/rol/etapa/jornada/lista única)
+        if (_activeJornadaId) params.append('jornada_id', _activeJornadaId);
         const resp = await fetch(
             `/api/payroll/events/${EVENT_ID}/planilla-coordinador?${params.toString()}`,
             { headers: authHeaders() }
@@ -923,9 +952,62 @@ async function downloadNovedadesExcel(btn) {
 // ============================================================
 // CARGA INICIAL DE DATOS
 // ============================================================
+// [JORNADAS] Estado de las tabs por día (multi-jornada)
+let _eventJornadas = [];      // [{id, fecha, label, orden}]
+let _activeJornadaId = null;  // null = "Todas" (consolidado del evento)
+function _isMultiJornada() { return _eventJornadas.length > 1; }
+function _jornadaLabel(j) {
+    if (!j) return '';
+    const d = j.fecha ? new Date(j.fecha) : null;
+    const ds = (d && !isNaN(d)) ? d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', timeZone: 'America/Bogota' }) : '';
+    return (j.label || ('Jornada ' + (j.orden || ''))) + (ds ? ' · ' + ds : '');
+}
+// Carga las jornadas del evento y muestra las tabs solo si hay varias.
+async function loadJornadas() {
+    try {
+        const resp = await fetch(`/api/events/${EVENT_ID}`, { headers: authHeaders() });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        _eventJornadas = data.jornadas || [];
+        _activeJornadaId = null;  // default: consolidado
+        _renderJornadaTabs();
+    } catch (e) { console.warn('loadJornadas:', e); }
+}
+function _renderJornadaTabs() {
+    const bar = document.getElementById('jornada-tabs');
+    if (!bar) return;
+    if (!_isMultiJornada()) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    const wrap = document.getElementById('jornada-tab-btns');
+    if (!wrap) return;
+    // "Todas" (consolidado) + una tab por jornada
+    const allCls = _activeJornadaId === null
+        ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+        : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400';
+    let html = `<button type="button" onclick="selectJornadaTab(null)"
+        class="px-4 py-1.5 rounded-lg text-sm border transition ${allCls}">Todas</button>`;
+    html += _eventJornadas.map(j => {
+        const active = j.id === _activeJornadaId;
+        const cls = active
+            ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+            : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400';
+        return `<button type="button" onclick="selectJornadaTab('${j.id}')
+            class="px-4 py-1.5 rounded-lg text-sm border transition ${cls}">${_jornadaLabel(j)}</button>`;
+    }).join('');
+    wrap.innerHTML = html;
+}
+// Cambia la tab activa y recarga la nómina filtrada a ese día.
+function selectJornadaTab(id) {
+    _activeJornadaId = id || null;
+    _renderJornadaTabs();
+    loadPayroll();
+}
+
 async function loadPayroll() {
     try {
-        const resp = await fetch(`/api/payroll/events/${EVENT_ID}/payable`, {
+        // [JORNADAS] la tab activa filtra payable a ese día (KPIs incluidos)
+        const qs = _activeJornadaId ? `?jornada_id=${encodeURIComponent(_activeJornadaId)}` : '';
+        const resp = await fetch(`/api/payroll/events/${EVENT_ID}/payable${qs}`, {
             headers: authHeaders()
         });
         if (!resp.ok) {
@@ -1052,6 +1134,10 @@ function renderTable(operators) {
         const stageLabels = { previa: 'PREVIA', avanzada: 'M. AVANZADA', evento: 'EVENTO', desmontaje: 'DESMONTAJE' };
         const stageSlug = op.stage || 'evento';
         const stageBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 align-middle" title="Etapa de la asignación">${stageLabels[stageSlug] || stageSlug.toUpperCase()}</span>`;
+        // [JORNADAS] día de esta asignación (visible en el consolidado "Todas")
+        const jornadaBadge = (_isMultiJornada() && op.jornada_label)
+            ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-600 align-middle ml-1" title="Jornada (día) de esta asignación">📅 ${op.jornada_label.split(' — ')[0]}</span>`
+            : '';
         const doubleBadge = op.double_shift
             ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 align-middle ml-1" title="Operador con 2 asignaciones (2 turnos / 2 pagos)">⚡ DOBLE TURNO</span>`
             : '';
@@ -1059,7 +1145,7 @@ function renderTable(operators) {
         return `<tr class="pay-row border-b" id="row-${op.assignment_id}">
             <td class="px-4 py-3">
                 <div class="font-medium">${op.full_name}${doubleBadge}</div>
-                <div class="text-xs text-gray-400">${op.document_number} · ${op.role_name} ${stageBadge}</div>
+                <div class="text-xs text-gray-400">${op.document_number} · ${op.role_name} ${stageBadge}${jornadaBadge}</div>
             </td>
             <td class="px-4 py-3 text-gray-600 text-sm">${op.coordinator_name || '—'}</td>
             <td class="px-4 py-3 text-right font-mono font-bold">$${(op.payment_amount || 0).toLocaleString('es-CO')}</td>
@@ -1621,6 +1707,7 @@ function renderRecentPayments(payments) {
 // INIT
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
+    loadJornadas();   // [JORNADAS] tabs por día (multi-jornada); luego loadPayroll usa la activa
     loadPayroll();
     startPolling();
     _initRealtime();

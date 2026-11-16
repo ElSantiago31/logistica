@@ -567,4 +567,18 @@ async def test_checkin_page_render_con_jornadas(client, jor_env):
     assert 'id="op-jornada"' in resp.text
 
 
+@pytest.mark.asyncio
+async def test_payroll_page_render_con_jornadas(client, jor_env):
+    """[JORNADAS F5] La página de nómina renderiza las tabs de jornada y la
+    opción de planilla group_by=jornada (el JS las activa en multi-día)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.get(
+        f"/admin/events/{jor_env['event_id']}/payroll",
+        headers=hdr, follow_redirects=True,
+    )
+    assert resp.status_code == 200, resp.text[:300]
+    assert 'id="jornada-tabs"' in resp.text
+    assert "downloadPlanillaCoordinador('jornada'" in resp.text
+
+
 
