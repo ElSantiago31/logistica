@@ -28,7 +28,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.events import DEFAULT_STAGE, EVENT_STAGES, EventAssignment, EventStaffNeed
+from app.models.events import DEFAULT_STAGE, EVENT_STAGES, EventAssignment, EventJornada, EventStaffNeed
 from app.models.operators import Operator
 from app.models.users import User
 from app.schemas.events import QuickAddRequest, QuickAddResponse
@@ -68,6 +68,20 @@ async def quick_add_operator(
     if stage not in EVENT_STAGES:
         raise HTTPException(400, f"Etapa inválida: {stage}")
 
+    # [JORNADAS] jornada destino: payload (validada) o la primera del evento.
+    jor_res = await db.execute(
+        select(EventJornada)
+        .where(EventJornada.event_id == event_id)
+        .order_by(EventJornada.orden)
+    )
+    event_jornadas = jor_res.scalars().all()
+    jornada_id = payload.jornada_id
+    if jornada_id:
+        if jornada_id not in {j.id for j in event_jornadas}:
+            raise HTTPException(400, "La jornada indicada no pertenece a este evento")
+    elif event_jornadas:
+        jornada_id = event_jornadas[0].id
+
     # --- Buscar usuario existente por documento ---
     # IMPORTANTE: buscar SOLO por número. El índice ix_users_document_number
     # es UNIQUE global (migración inicial) y los tipos guardados no siempre
@@ -100,6 +114,7 @@ async def quick_add_operator(
                 EventAssignment.event_id == event_id,
                 EventAssignment.operator_id == operator.id,
                 EventAssignment.stage == DEFAULT_STAGE,
+                EventAssignment.jornada_id == jornada_id,
                 EventAssignment.is_active.is_(True),
             )
         )
@@ -110,16 +125,31 @@ async def quick_add_operator(
             )
 
     # --- Rol/tarifa: primer staff_need de la etapa destino ---
-    need_res = await db.execute(
-        select(EventStaffNeed)
-        .where(
-            EventStaffNeed.event_id == event_id,
-            EventStaffNeed.stage == stage,
-        )
-        .order_by(EventStaffNeed.created_at)
-        .limit(1)
+    # [JORNADAS] preferir el need de la jornada; fallback sin jornada.
+    need_base_q = select(EventStaffNeed).where(
+        EventStaffNeed.event_id == event_id,
+        EventStaffNeed.stage == stage,
     )
-    need = need_res.scalar_one_or_none()
+    need = None
+    if jornada_id:
+        need_res = await db.execute(
+            need_base_q.where(EventStaffNeed.jornada_id == jornada_id)
+            .order_by(EventStaffNeed.created_at)
+            .limit(1)
+        )
+        need = need_res.scalar_one_or_none()
+        if need is None:
+            need_res = await db.execute(
+                need_base_q.where(EventStaffNeed.jornada_id.is_(None))
+                .order_by(EventStaffNeed.created_at)
+                .limit(1)
+            )
+            need = need_res.scalar_one_or_none()
+    if need is None:
+        need_res = await db.execute(
+            need_base_q.order_by(EventStaffNeed.created_at).limit(1)
+        )
+        need = need_res.scalar_one_or_none()
     role_id = need.role_id if need else None
     rate = need.rate_per_shift if need else None
 
@@ -175,6 +205,7 @@ async def quick_add_operator(
             rate_applied=rate,
             status="confirmed",
             stage=stage,
+            jornada_id=jornada_id,
             confirmed_at=now,
             is_active=True,
             reminder_sent=False,

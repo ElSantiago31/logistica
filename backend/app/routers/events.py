@@ -201,12 +201,17 @@ async def assign_operators(
     event = await svc.get_event(db, event_id)
     if not event:
         raise HTTPException(404, "Evento no encontrado")
-    assignments, unavailable = await svc.assign_operators(
-        db, event_id, data.operator_ids, data.role_id, data.rate_applied,
-        programmed_by_operator_id=data.programmed_by_operator_id,
-        programmed_by_name=data.programmed_by_name,
-        stage=data.stage,
-    )
+    try:
+        assignments, unavailable = await svc.assign_operators(
+            db, event_id, data.operator_ids, data.role_id, data.rate_applied,
+            programmed_by_operator_id=data.programmed_by_operator_id,
+            programmed_by_name=data.programmed_by_name,
+            stage=data.stage,
+            jornada_id=data.jornada_id,
+        )
+    except ValueError as exc:
+        # [JORNADAS] jornada que no pertenece al evento
+        raise HTTPException(400, str(exc))
     # Return updated assignments + any conflicts
     all_assignments = await svc.get_assignments(db, event_id)
     result = {"assignments": all_assignments, "unavailable": unavailable}

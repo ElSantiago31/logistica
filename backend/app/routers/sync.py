@@ -21,6 +21,7 @@ from app.models.events import (
     EVENT_STAGES,
     Event,
     EventAssignment,
+    EventJornada,
     EventStaffNeed,
     EventCoordinatorQuota,
 )
@@ -49,6 +50,45 @@ def _to_uuid(val):
         return uuid.UUID(str(val))
     except (ValueError, AttributeError):
         return None
+
+
+async def _resolve_checkin_jornada(db, event_id, jornada_raw, at=None):
+    """[JORNADAS] Resuelve la jornada de un check-in / registro de asistencia.
+
+    Prioridad: jornada_id del payload (validada contra el evento) > única
+    jornada del evento > jornada cuya fecha (hora Colombia) coincide con
+    ``at`` (default: ahora; el batch offline pasa el check_in_time real).
+    Devuelve (jornada, error): error != None → el llamador responde 400.
+    Evento sin jornadas (edge pre-backfill) → (None, None) → jornada NULL
+    (comportamiento pre-jornadas, retrocompatible).
+    """
+    from datetime import timezone as tz, timedelta
+
+    co_tz = tz(timedelta(hours=-5))
+    jor_r = await db.execute(
+        select(EventJornada)
+        .where(EventJornada.event_id == event_id)
+        .order_by(EventJornada.orden)
+    )
+    jornadas = jor_r.scalars().all()
+    jid = _to_uuid(jornada_raw)
+    if jid:
+        for j in jornadas:
+            if j.id == jid:
+                return j, None
+        return None, "La jornada indicada no pertenece a este evento"
+    if len(jornadas) == 1:
+        return jornadas[0], None
+    if not jornadas:
+        return None, None
+    ref = at or datetime.now(co_tz)
+    ref_date = ref.astimezone(co_tz).date() if ref.tzinfo else ref.date()
+    for j in jornadas:
+        f = j.fecha
+        j_date = f.astimezone(co_tz).date() if f.tzinfo else f.date()
+        if j_date == ref_date:
+            return j, None
+    return None, "Evento multi-jornada: ninguna jornada coincide con la fecha; especifica jornada_id"
 
 
 def _parse_log_notes(notes):
@@ -215,6 +255,7 @@ async def get_offline_data(
             "role_id": str(assignment.role_id) if assignment.role_id else None,
             "role_name": role.name if role else "Operador",
             "stage": getattr(assignment, "stage", None) or "evento",
+            "jornada_id": str(assignment.jornada_id) if getattr(assignment, "jornada_id", None) else None,
             "status": assignment.status,
             "photo_url": operator.photo_thumbnail_path,
             "shirt_number": assignment.shirt_number,
@@ -225,6 +266,20 @@ async def get_offline_data(
             "admitted_by": assignment.admitted_by,
             "programmed_by": assignment.programmed_by,
         })
+
+    # --- [JORNADAS] jornadas del evento (selector del PWA offline) ---
+    jor_r = await db.execute(
+        select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
+    )
+    jornadas = [
+        {
+            "id": str(j.id),
+            "fecha": j.fecha.isoformat() if j.fecha else None,
+            "label": j.label,
+            "orden": j.orden,
+        }
+        for j in jor_r.scalars().all()
+    ]
 
     # Log sync session (non-critical)
     try:
@@ -258,6 +313,7 @@ async def get_offline_data(
         "location": event.location,
         "description": event.description,
         "assignments": assignments,
+        "jornadas": jornadas,
         "coordinator_quotas": quotas,
         "staff_needs": staff_needs,
         "staff_role": staff_role,
@@ -581,13 +637,29 @@ async def sync_attendance(
                 continue
 
             check_in_time = _parse_datetime(rec.get("check_in_time"))
+            # [JORNADAS] resolver jornada del record: payload > única > fecha
+            # del check-in (offline puede sincronizarse días después).
+            jornada, jor_err = await _resolve_checkin_jornada(
+                db, event_id, rec.get("jornada_id"), at=check_in_time
+            )
+            if jor_err:
+                logger.warning("Record #%d rechazado: %s", idx, jor_err)
+                failed += 1
+                continue
+            rec_jornada_id = jornada.id if jornada else None
 
             async with db.begin_nested():
-                # Check for duplicate
+                # Check for duplicate ([JORNADAS]: un registro por jornada)
+                dup_jornada_filter = (
+                    AttendanceLog.jornada_id == rec_jornada_id
+                    if rec_jornada_id
+                    else AttendanceLog.jornada_id.is_(None)
+                )
                 existing = await db.execute(
                     select(AttendanceLog).where(
                         AttendanceLog.event_id == event_id,
                         AttendanceLog.operator_id == operator_id,
+                        dup_jornada_filter,
                     )
                 )
                 if existing.scalar_one_or_none():
@@ -598,6 +670,7 @@ async def sync_attendance(
                     event_id=event_id,
                     operator_id=operator_id,
                     assignment_id=assignment_id,
+                    jornada_id=rec_jornada_id,
                     check_in_time=check_in_time,
                     check_in_method=str(rec.get("check_in_method", "manual"))[:20],
                     verified_by=user.id,
@@ -809,11 +882,37 @@ async def check_in(
     if not operator_id:
         raise HTTPException(400, "operator_id requerido")
 
-    # Check duplicate
+    # [JORNADAS] Un registro de asistencia POR jornada (día).
+    jornada, jor_err = await _resolve_checkin_jornada(db, event_id, payload.get("jornada_id"))
+    if jor_err:
+        raise HTTPException(400, jor_err)
+    jornada_id_res = jornada.id if jornada else None
+    if not assignment_id and jornada:
+        # Front sin assignment_id: vincular la asignación de ESA jornada para
+        # que el estado checked_in caiga en la asignación del día correcto.
+        own_r = await db.execute(
+            select(EventAssignment.id).where(
+                EventAssignment.event_id == event_id,
+                EventAssignment.operator_id == operator_id,
+                EventAssignment.jornada_id == jornada.id,
+            ).order_by(
+                EventAssignment.confirmed_at.desc().nullslast(),
+                EventAssignment.invited_at.desc().nullslast(),
+            )
+        )
+        assignment_id = own_r.scalar()
+
+    # Check duplicate ([JORNADAS]: un registro por jornada)
+    dup_jornada_filter = (
+        AttendanceLog.jornada_id == jornada_id_res
+        if jornada_id_res
+        else AttendanceLog.jornada_id.is_(None)
+    )
     existing = await db.execute(
         select(AttendanceLog).where(
             AttendanceLog.event_id == event_id,
             AttendanceLog.operator_id == operator_id,
+            dup_jornada_filter,
         )
     )
     existing_log = existing.scalar_one_or_none()
@@ -891,6 +990,7 @@ async def check_in(
         event_id=event_id,
         operator_id=operator_id,
         assignment_id=assignment_id,
+        jornada_id=jornada_id_res,
         check_in_time=datetime.utcnow(),
         check_in_method=method,
         verified_by=user.id,
@@ -1033,6 +1133,7 @@ async def get_coordinator_quotas_endpoint(
 @router.get("/events/{event_id}/attendance-log.csv")
 async def export_attendance_log_csv(
     event_id: uuid.UUID,
+    jornada_id: Optional[uuid.UUID] = Query(None, description="[JORNADAS] filtrar por jornada"),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1047,7 +1148,7 @@ async def export_attendance_log_csv(
     await _resolve_staff_access(db, user, event_id)
 
     Verifier = aliased(User)
-    result = await db.execute(
+    base_q = (
         select(AttendanceLog, EventAssignment, Operator, User, Role, Verifier)
         .outerjoin(EventAssignment, EventAssignment.id == AttendanceLog.assignment_id)
         .outerjoin(Operator, Operator.id == AttendanceLog.operator_id)
@@ -1055,7 +1156,12 @@ async def export_attendance_log_csv(
         .outerjoin(Role, Role.id == EventAssignment.role_id)
         .outerjoin(Verifier, Verifier.id == AttendanceLog.verified_by)
         .where(AttendanceLog.event_id == event_id)
-        .order_by(
+    )
+    # [JORNADAS] filtro opcional por jornada
+    if jornada_id:
+        base_q = base_q.where(AttendanceLog.jornada_id == jornada_id)
+    result = await db.execute(
+        base_q.order_by(
             AttendanceLog.check_in_time.desc().nullslast(),
             AttendanceLog.created_at.desc(),
         )

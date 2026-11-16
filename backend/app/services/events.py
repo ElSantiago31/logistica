@@ -783,6 +783,7 @@ async def assign_operators(
     programmed_by_operator_id: Optional[uuid.UUID] = None,
     programmed_by_name: Optional[str] = None,
     stage: str = DEFAULT_STAGE,
+    jornada_id: Optional[uuid.UUID] = None,
 ) -> List[EventAssignment]:
     """Assign operators to an event. operator_ids can be user_ids or operator_ids.
     If no rate is provided, uses the rate_per_shift from EventStaffNeed for the role.
@@ -800,9 +801,28 @@ async def assign_operators(
 
     stage: etapa del evento (previa | avanzada | evento | desmontaje).
     Un mismo operador puede tener una asignación por etapa (doble turno).
+
+    jornada_id [JORNADAS]: jornada (día) a la que se asignan. None → primera
+    jornada del evento (compatibilidad). Un mismo operador puede tener una
+    asignación por (jornada, etapa): en un evento de 3 días puede trabajar
+    los 3 días. Raises ValueError si la jornada no pertenece al evento.
     """
     if stage not in EVENT_STAGES:
         stage = DEFAULT_STAGE
+    # [JORNADAS] Resolver jornada: explícita (validada) o la primera del
+    # evento. El backfill garantiza ≥1 jornada por evento; sin jornadas
+    # (edge) se deja NULL = comportamiento pre-jornadas.
+    jor_result = await db.execute(
+        select(EventJornada)
+        .where(EventJornada.event_id == event_id)
+        .order_by(EventJornada.orden)
+    )
+    event_jornadas = jor_result.scalars().all()
+    if jornada_id:
+        if jornada_id not in {j.id for j in event_jornadas}:
+            raise ValueError("La jornada indicada no pertenece a este evento")
+    elif event_jornadas:
+        jornada_id = event_jornadas[0].id
     # Resolver coordinador (si vino el nuevo flujo): objeto Operator + nombre.
     coord_operator: Optional[Operator] = None
     coord_name: Optional[str] = None
@@ -813,17 +833,25 @@ async def assign_operators(
     # Fallback: si no se resolvió nombre por FK, usar el nombre en texto libre.
     if not coord_name and programmed_by_name:
         coord_name = str(programmed_by_name).strip().upper() or None
-    # Auto-fill rate from EventStaffNeed if not provided (prioriza la etapa,
-    # fallback a cualquier etapa del mismo rol).
+    # Auto-fill rate from EventStaffNeed if not provided (prioriza jornada+etapa,
+    # luego cualquier jornada de la misma etapa, fallback a cualquier etapa del rol).
     if not rate and role_id:
-        sn_result = await db.execute(
-            select(EventStaffNeed).where(
-                EventStaffNeed.event_id == event_id,
-                EventStaffNeed.role_id == role_id,
-                EventStaffNeed.stage == stage,
-            )
+        need_stage_q = select(EventStaffNeed).where(
+            EventStaffNeed.event_id == event_id,
+            EventStaffNeed.role_id == role_id,
+            EventStaffNeed.stage == stage,
         )
-        staff_need = sn_result.scalar_one_or_none()
+        staff_need = None
+        if jornada_id:
+            sn_result = await db.execute(
+                need_stage_q.where(EventStaffNeed.jornada_id == jornada_id)
+            )
+            staff_need = sn_result.scalar_one_or_none()
+        if not (staff_need and staff_need.rate_per_shift):
+            sn_result = await db.execute(
+                need_stage_q.order_by(EventStaffNeed.created_at)
+            )
+            staff_need = sn_result.scalars().first()
         if not (staff_need and staff_need.rate_per_shift):
             sn_result = await db.execute(
                 select(EventStaffNeed)
@@ -869,13 +897,14 @@ async def assign_operators(
             })
             continue
 
-        # Check not already assigned to THIS event AND stage
-        # (mismo operador puede estar en varias etapas = doble turno)
+        # Check not already assigned to THIS event, jornada AND stage
+        # (mismo operador puede estar en varias jornadas/etapas = doble turno)
         existing = await db.execute(
             select(EventAssignment).where(
                 EventAssignment.event_id == event_id,
                 EventAssignment.operator_id == operator.id,
                 EventAssignment.stage == stage,
+                EventAssignment.jornada_id == jornada_id,
             )
         )
         if existing.scalar_one_or_none():
@@ -905,6 +934,7 @@ async def assign_operators(
             invited_at=datetime.now(timezone.utc),
             rate_applied=rate,
             stage=stage,
+            jornada_id=jornada_id,
         )
         # Estampar coordinador (explícito o referente F11) si se resolvió.
         if op_coord_operator:
@@ -965,6 +995,7 @@ async def get_assignments(db: AsyncSession, event_id: uuid.UUID) -> List[dict]:
             "confirmed_at": a.confirmed_at,
             "rate_applied": a.rate_applied,
             "stage": a.stage or DEFAULT_STAGE,
+            "jornada_id": a.jornada_id,
             "double_shift": a.operator_id in multi_stage_ops,
             "operator_first_name": user.first_name if user else None,
             "operator_last_name": user.last_name if user else None,

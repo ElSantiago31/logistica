@@ -1,0 +1,427 @@
+# -*- coding: utf-8 -*-
+"""Tests Fase 3b: asignación y check-in POR JORNADA (eventos multi-día).
+
+Cubre:
+  1.  assign con jornada_id → asignación creada en ESA jornada
+  2.  dedup (event, jornada, stage, operator): repetir misma jornada no
+      duplica; asignar OTRA jornada sí crea la segunda (multi-día)
+  3.  assign con jornada de OTRO evento → 400
+  4.  check-in online con jornada_id → AttendanceLog.jornada_id correcto y
+      la asignación de ESA jornada queda checked_in (auto-vínculo cuando el
+      front no manda assignment_id)
+  5.  check-in en segunda jornada → segundo log (un registro POR DÍA);
+      repetir la MISMA jornada → reconcile sin duplicar
+  6.  check-in con jornada inválida → 400
+  7.  batch offline (POST /api/sync/attendance) con jornada_id → synced;
+      duplicado de la misma jornada en el mismo lote → failed
+  8.  offline-data incluye array ``jornadas`` + ``jornada_id`` en assignments
+  9.  attendance-log.csv?jornada_id= filtra los ingresos por jornada
+  10. evento legacy SIN jornadas (insert directo al modelo) → assign y
+      check-in siguen funcionando con jornada NULL (compatibilidad)
+"""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.events import Event, EventAssignment
+from app.models.sync import AttendanceLog
+from app.models.users import User
+from app.services.auth import hash_password
+
+CO_TZ = timezone(timedelta(hours=-5))  # hora Colombia (donde viven las jornadas)
+
+
+async def _mk_admin(db: AsyncSession, doc: str) -> User:
+    u = User(
+        id=uuid.uuid4(),
+        email=f"{doc}@jornadas.test",
+        password_hash=hash_password("password"),
+        first_name="Admin",
+        last_name="Jornadas",
+        user_type="admin",
+        document_type="CC",
+        document_number=doc,
+        is_verified=True,
+        is_approved=True,
+    )
+    db.add(u)
+    await db.flush()
+    return u
+
+
+async def _mk_operator(db: AsyncSession, doc: str):
+    from app.models.operators import Operator
+    u = User(
+        id=uuid.uuid4(),
+        email=None,
+        password_hash=hash_password("password"),
+        first_name="Op",
+        last_name=doc,
+        user_type="operator",
+        document_type="CC",
+        document_number=doc,
+        is_verified=True,
+        is_approved=True,
+    )
+    db.add(u)
+    await db.flush()
+    o = Operator(user_id=u.id, city="Bogota")
+    db.add(o)
+    await db.flush()
+    return o
+
+
+async def _login(client: AsyncClient, doc: str) -> str:
+    resp = await client.post("/api/auth/login", json={
+        "document_number": doc, "password": "password",
+    })
+    assert resp.status_code == 200, resp.text
+    return resp.json()["access_token"]
+
+
+def _co_day_at(days_offset: int, hour: int = 8) -> datetime:
+    """Fecha (tz Colombia) a N días de hoy, a la hora indicada."""
+    return (datetime.now(CO_TZ) + timedelta(days=days_offset)).replace(
+        hour=hour, minute=0, second=0, microsecond=0,
+    )
+
+
+@pytest.fixture
+async def jor_env(db: AsyncSession, client: AsyncClient):
+    """Evento de 3 jornadas (ayer / hoy / mañana) creado vía API (Fase 3a)."""
+    await _mk_admin(db, "91001")
+    op = await _mk_operator(db, "91002")
+    await db.commit()
+    token = await _login(client, "91001")
+
+    resp = await client.post(
+        "/api/events/",  # ruta con trailing slash (307 sin él)
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Feria Multi Jornada",
+            "location": "Corferias Bogota",
+            "start_date": _co_day_at(-1).isoformat(),
+            "end_date": _co_day_at(1, hour=18).isoformat(),
+            "jornadas": [
+                {"fecha": _co_day_at(-1).isoformat(), "label": "Dia 1", "orden": 1},
+                {"fecha": _co_day_at(0).isoformat(), "label": "Dia 2", "orden": 2},
+                {"fecha": _co_day_at(1).isoformat(), "label": "Dia 3", "orden": 3},
+            ],
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
+    ev = resp.json()
+    jor_ids = [j["id"] for j in ev.get("jornadas", [])]
+    assert len(jor_ids) == 3, f"El evento debió crearse con 3 jornadas: {ev.get('jornadas')}"
+    return {
+        "event_id": ev["id"],
+        "j_ayer": jor_ids[0],
+        "j_hoy": jor_ids[1],
+        "j_manana": jor_ids[2],
+        "operator": op,
+        "token": token,
+    }
+
+
+async def _assignments_of(db: AsyncSession, event_id: str, operator_id):
+    rows = await db.execute(
+        select(EventAssignment).where(
+            EventAssignment.event_id == uuid.UUID(event_id),
+            EventAssignment.operator_id == operator_id,
+        )
+    )
+    return rows.scalars().all()
+
+
+@pytest.mark.asyncio
+async def test_assign_por_jornada(client, jor_env, db):
+    """Assign con jornada_id → la asignación queda en ESA jornada."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={
+            "operator_ids": [str(jor_env["operator"].id)],
+            "jornada_id": jor_env["j_manana"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    asgs = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    assert len(asgs) == 1
+    assert str(asgs[0].jornada_id) == jor_env["j_manana"]
+
+
+@pytest.mark.asyncio
+async def test_assign_dedup_y_multijornada(client, jor_env, db):
+    """Dedup por (event, jornada, stage, operator) + doble jornada permitida."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    body = {"operator_ids": [str(jor_env["operator"].id)]}
+
+    # Jornada 1
+    r1 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr, json={**body, "jornada_id": jor_env["j_ayer"]},
+    )
+    assert r1.status_code == 200, r1.text
+    # Repetir MISMA jornada → no duplica
+    r2 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr, json={**body, "jornada_id": jor_env["j_ayer"]},
+    )
+    assert r2.status_code == 200, r2.text
+    # OTRA jornada → segunda asignación (el mismo op trabaja 2 días)
+    r3 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr, json={**body, "jornada_id": jor_env["j_hoy"]},
+    )
+    assert r3.status_code == 200, r3.text
+
+    asgs = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    assert len(asgs) == 2
+    assert {str(a.jornada_id) for a in asgs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+
+
+@pytest.mark.asyncio
+async def test_assign_jornada_de_otro_evento(client, jor_env, db):
+    """Jornada que no pertenece al evento → 400 (no crea huérfanas)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={
+            "operator_ids": [str(jor_env["operator"].id)],
+            "jornada_id": str(uuid.uuid4()),  # jornada inexistente
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    asgs = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    assert len(asgs) == 0
+
+
+@pytest.mark.asyncio
+async def test_checkin_por_jornada_y_autovinculo(client, jor_env, db):
+    """Check-in SIN assignment_id: vincula la asignación de ESA jornada."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    # Asignar a jornada mañana
+    await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={
+            "operator_ids": [str(jor_env["operator"].id)],
+            "jornada_id": jor_env["j_manana"],
+        },
+    )
+    # Check-in solo con operator_id + jornada_id (sin assignment_id)
+    resp = await client.post(
+        f"/api/sync/events/{jor_env['event_id']}/check-in",
+        headers=hdr,
+        json={
+            "operator_id": str(jor_env["operator"].id),
+            "jornada_id": jor_env["j_manana"],
+            "method": "manual",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    log = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalar_one()
+    assert str(log.jornada_id) == jor_env["j_manana"]
+    # La asignación de esa jornada quedó checked_in
+    asg = (await db.execute(
+        select(EventAssignment).where(
+            EventAssignment.operator_id == jor_env["operator"].id,
+            EventAssignment.jornada_id == uuid.UUID(jor_env["j_manana"]),
+        )
+    )).scalar_one()
+    assert asg.status == "checked_in"
+
+
+@pytest.mark.asyncio
+async def test_checkin_un_registro_por_jornada(client, jor_env, db):
+    """Un registro de asistencia POR jornada; repetir jornada → reconcile."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    base = f"/api/sync/events/{jor_env['event_id']}/check-in"
+
+    # Día 1 y Día 2: dos check-ins → dos logs
+    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+        r = await client.post(base, headers=hdr, json={
+            "operator_id": op_id, "jornada_id": jid, "method": "manual",
+        })
+        assert r.status_code == 200, r.text
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert len(logs) == 2
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+
+    # Repetir MISMA jornada → reconcile (200) sin crear un tercer log
+    again = await client.post(base, headers=hdr, json={
+        "operator_id": op_id, "jornada_id": jor_env["j_hoy"], "method": "manual",
+    })
+    assert again.status_code == 200, again.text
+    assert again.json().get("reconciled") is True
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert len(logs) == 2
+
+
+@pytest.mark.asyncio
+async def test_checkin_jornada_invalida(client, jor_env, db):
+    """Check-in con jornada_id ajeno al evento → 400."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.post(
+        f"/api/sync/events/{jor_env['event_id']}/check-in",
+        headers=hdr,
+        json={
+            "operator_id": str(jor_env["operator"].id),
+            "jornada_id": str(uuid.uuid4()),
+            "method": "manual",
+        },
+    )
+    assert resp.status_code == 400, resp.text
+
+
+@pytest.mark.asyncio
+async def test_batch_offline_por_jornada(client, jor_env, db):
+    """Batch offline con jornada_id: synced por jornada + dup mismo lote → failed."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    resp = await client.post(
+        "/api/sync/attendance",
+        headers=hdr,
+        json={"records": [
+            {   # Día 1 → ok
+                "event_id": jor_env["event_id"], "operator_id": op_id,
+                "check_in_time": now_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_ayer"],
+            },
+            {   # Día 2 → ok (otro día = otro registro)
+                "event_id": jor_env["event_id"], "operator_id": op_id,
+                "check_in_time": now_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_hoy"],
+            },
+            {   # Día 1 otra vez → dup dentro del lote
+                "event_id": jor_env["event_id"], "operator_id": op_id,
+                "check_in_time": now_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_ayer"],
+            },
+        ]},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["synced"] == 2, body
+    assert body["failed"] == 1, body
+
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+
+
+@pytest.mark.asyncio
+async def test_offline_data_incluye_jornadas(client, jor_env, db):
+    """offline-data expone jornadas[] y jornada_id en cada assignment."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={
+            "operator_ids": [str(jor_env["operator"].id)],
+            "jornada_id": jor_env["j_hoy"],
+        },
+    )
+    resp = await client.get(
+        f"/api/sync/events/{jor_env['event_id']}/offline-data",
+        headers=hdr,
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert len(data.get("jornadas", [])) == 3
+    labels = {j["label"] for j in data["jornadas"]}
+    assert {"Dia 1", "Dia 2", "Dia 3"} <= labels
+    asg = data["assignments"][0]
+    assert asg.get("jornada_id") == jor_env["j_hoy"]
+
+
+@pytest.mark.asyncio
+async def test_csv_filtro_jornada(client, jor_env, db):
+    """attendance-log.csv?jornada_id= filtra los ingresos de esa jornada."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+        r = await client.post(
+            f"/api/sync/events/{jor_env['event_id']}/check-in",
+            headers=hdr,
+            json={"operator_id": op_id, "jornada_id": jid, "method": "manual"},
+        )
+        assert r.status_code == 200, r.text
+
+    r_all = await client.get(
+        f"/api/sync/events/{jor_env['event_id']}/attendance-log.csv", headers=hdr)
+    assert r_all.status_code == 200
+    lines_all = [ln for ln in r_all.text.strip().splitlines() if ln.strip()]
+    assert len(lines_all) == 3  # header + 2 jornadas
+
+    r_j1 = await client.get(
+        f"/api/sync/events/{jor_env['event_id']}/attendance-log.csv"
+        f"?jornada_id={jor_env['j_ayer']}",
+        headers=hdr,
+    )
+    assert r_j1.status_code == 200, r_j1.text
+    lines_j1 = [ln for ln in r_j1.text.strip().splitlines() if ln.strip()]
+    assert len(lines_j1) == 2  # header + 1 (solo Día 1)
+
+
+@pytest.mark.asyncio
+async def test_legacy_evento_sin_jornadas(client, db):
+    """Evento creado directo al modelo (sin jornadas): assign/check-in con
+    jornada NULL siguen funcionando (retro-compatibilidad total)."""
+    await _mk_admin(db, "91901")
+    op = await _mk_operator(db, "91902")
+    event = Event(
+        id=uuid.uuid4(),
+        name="Evento Legacy Sin Jornadas",
+        start_date=datetime.now(timezone.utc),
+        end_date=datetime.now(timezone.utc) + timedelta(hours=8),
+        location="Plaza",
+        status="active",
+    )
+    db.add(event)
+    await db.commit()
+    token = await _login(client, "91901")
+    hdr = {"Authorization": f"Bearer {token}"}
+
+    # Assign sin jornada_id → asignación con jornada NULL (edge pre-backfill)
+    r_asg = await client.post(
+        f"/api/events/{event.id}/assign",
+        headers=hdr,
+        json={"operator_ids": [str(op.id)]},
+    )
+    assert r_asg.status_code == 200, r_asg.text
+    asg = (await db.execute(
+        select(EventAssignment).where(EventAssignment.operator_id == op.id)
+    )).scalar_one()
+    assert asg.jornada_id is None
+
+    # Check-in sin jornada_id → log con jornada NULL
+    r_ci = await client.post(
+        f"/api/sync/events/{event.id}/check-in",
+        headers=hdr,
+        json={"operator_id": str(op.id), "method": "manual"},
+    )
+    assert r_ci.status_code == 200, r_ci.text
+    log = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == op.id)
+    )).scalar_one()
+    assert log.jornada_id is None
+
+
+

@@ -144,15 +144,37 @@ Import Excel: columna ETAPA (`operator_import.py:72`) - precedente para columna 
   get (bloque jornadas + jornada_id en needs/quotas).
 - Smoke: crear evento con 3 jornadas -> 201, GET -> 3 jornadas. Regresion: 32 passed + quick_add 10/10.
 
-### SIGUIENTE PASO exacto (Fase 3b): asignacion + check-in por jornada
-1. `routers/events.py` POST /{id}/assign: aceptar jornada_id (validar del evento; dedup
-   (event,jornada,stage,operator); rate del need (event,role,stage,jornada)).
-2. `services/quick_add.py`: jornada_id opcional (default jornada del evento[0]).
-3. `routers/sync.py` check-in online: resolver jornada (payload > unica > fecha=hoy > 400);
-   buscar AttendanceLog por (event,jornada,operator); assignment.status por assignment (ya ok);
-   AttendanceLog nuevo lleva jornada_id. Batch offline: rec.jornada_id con misma resolucion.
-4. attendance-log.csv: filtro jornada_id. offline-data: array jornadas + jornada_id en operators/needs.
-5. Tests: test_event_jornadas.py (crear multi, asignar distinto personal por jornada, check-in dia1+dia2
-   independientes, historico intacto, unassigned no aparece en jornada).
-Luego 3c: payroll jornada filter + planilla group_by=jornada. Luego Fases 4-6 frontend, 7 validada, 8 pruebas.
+### AVANCE FASE 3b (COMPLETADO): ASIGNACION + CHECK-IN POR JORNADA
+- `schemas/events.py`: `jornada_id` en AssignOperatorsRequest + QuickAddRequest + AssignmentResponse.
+- `services/events.py assign_operators`: param jornada_id (validada contra el evento; ValueError →
+  400); None = primera jornada. Dedup (event,jornada,stage,operator). Tarifa: prioriza need
+  (event,role,stage,jornada) > (event,role,stage) > (event,role).
+- `routers/events.py` assign + `routers/coordinator.py` admit: pasan jornada_id (kw, retrocompatible).
+- `services/quick_add.py`: jornada payload (validada) o primera del evento; dedup +jornada; need
+  preferido de la jornada; asignacion lleva jornada_id.
+- `routers/sync.py`:
+  - helper `_resolve_checkin_jornada(payload > unica > fecha=hoy Colombia > error 400)`;
+    batch usa `at=check_in_time` (records de dias atras no caen en "hoy").
+  - check-in online: un AttendanceLog POR JORNADA (dup check por (event,jornada,operator));
+    auto-vinculo: sin assignment_id busca la asignacion de ESA jornada; log lleva jornada_id.
+  - batch offline: resolucion por record (jornada_id payload o fecha del check_in_time).
+  - offline-data: array `jornadas` + `jornada_id` en cada assignment (PWA stale sigue funcionando).
+  - attendance-log.csv: query param `jornada_id` (filtro opcional).
+- `get_assignments`: expone jornada_id (lo usara el selector de jornadas de Fase 4).
+- Tests `test_event_jornadas.py`: **10/10** (assign por jornada, dedup+multijornada, jornada ajena
+  400, check-in autovinculo, un-registro-por-jornada + reconcile, invalida 400, batch offline con
+  dup en lote, offline-data jornadas, CSV filtro, legacy sin jornadas NULL ok).
+- Regresion: checkin_stage+overquota+multi_event+stages+delete+role_validation 41 OK; quick_add
+  10/10 aislado; referral_quota+referrals+status_change_500+operator_import 58 OK.
+- Nota: POST crear evento exige trailing slash (`/api/events/`) — 307 sin el.
+
+### SIGUIENTE PASO exacto (Fase 3c): NOMINA por jornada
+1. `routers/payroll.py` planilla/liquidacion: query param `jornada_id` (filtrar assignments por
+   jornada; None = todo el evento como hoy). Consulta lee Assignment.jornada_id.
+2. `group_by=jornada` opcional en planilla (clon del patron by_stage existente: seccion por
+   jornada con label/fecha + total; consolidado = suma).
+3. Tests: extender test_event_jornadas.py (o test_payroll) con: op con 2 jornadas a distinta
+   tarifa -> planilla por jornada cuadra y consolidado suma ambas; payroll sin jornada_id
+   retrocompatible.
+Luego Fases 4-6 frontend (checkin selector, payroll tabs, editor jornadas), 7 ya resuelta (validar), 8 pruebas E2E.
 

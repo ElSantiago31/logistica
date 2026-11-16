@@ -608,11 +608,24 @@ async def admit_operators(
     if stage not in EVENT_STAGES:
         raise HTTPException(422, f"Etapa inválida: {stage}. Debe ser una de {EVENT_STAGES}")
 
-    assignments, unavailable = await event_svc.assign_operators(
-        db, event_id, operator_ids, role_id,
-        programmed_by_operator_id=operator.id,
-        stage=stage,
-    )
+    # [JORNADAS] jornada a la que se admiten (default: primera del evento).
+    jornada_id = None
+    raw_jornada = payload.get("jornada_id")
+    if raw_jornada:
+        try:
+            jornada_id = uuid.UUID(str(raw_jornada))
+        except (ValueError, TypeError):
+            raise HTTPException(422, "jornada_id inválido")
+
+    try:
+        assignments, unavailable = await event_svc.assign_operators(
+            db, event_id, operator_ids, role_id,
+            programmed_by_operator_id=operator.id,
+            stage=stage,
+            jornada_id=jornada_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
     all_assignments = await event_svc.get_assignments(db, event_id)
     return {

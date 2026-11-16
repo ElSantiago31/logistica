@@ -194,6 +194,8 @@ class AssignmentResponse(BaseModel):
     confirmed_at: Optional[datetime]
     rate_applied: Optional[float]
     stage: str = DEFAULT_STAGE
+    # [JORNADAS] jornada (día) de la asignación.
+    jornada_id: Optional[uuid.UUID] = None
     # Computado en runtime: operador con ≥2 asignaciones (etapas) en el mismo evento.
     double_shift: bool = False
     operator_first_name: Optional[str] = None
@@ -215,6 +217,9 @@ class AssignOperatorsRequest(BaseModel):
     rate_applied: Optional[float] = None
     # Etapa a la que se asignan los operadores (default: evento).
     stage: str = Field(DEFAULT_STAGE, pattern=_STAGE_PATTERN, description="Etapa: previa|avanzada|evento|desmontaje")
+    # [JORNADAS] jornada a la que se asignan los operadores.
+    # None → primera jornada del evento (compatibilidad con clientes actuales).
+    jornada_id: Optional[uuid.UUID] = None
     # Operador-coordinador que programa/admite a estos operadores (nuevo flujo).
     programmed_by_operator_id: Optional[uuid.UUID] = None
     # Nombre del coordinador (flujo legacy / fallback si no hay operator_id).
@@ -281,6 +286,8 @@ class QuickAddRequest(BaseModel):
     segundo_apellido: Optional[str] = Field(None, max_length=100)
     document_type: str = Field(min_length=1, max_length=10, description="CC | CE | TI | PA")
     document_number: str = Field(min_length=3, max_length=20)
+    # [JORNADAS] jornada de la asignación (None → primera jornada del evento).
+    jornada_id: Optional[uuid.UUID] = None
     stage: Optional[str] = Field(
         None,
         max_length=20,
