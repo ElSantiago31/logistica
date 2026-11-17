@@ -374,6 +374,8 @@ async def _get_event_staff_needs(db: AsyncSession, event_id: uuid.UUID, stage: s
             "checked_in": ci,
             # [ETAPAS] etapa del cupo: previa | avanzada | evento | desmontaje
             "stage": need.stage or "evento",
+            # [JORNADAS] jornada (día) del cupo (None = todas/primera)
+            "jornada_id": str(need.jornada_id) if getattr(need, "jornada_id", None) else None,
         })
     return out
 

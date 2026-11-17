@@ -625,4 +625,138 @@ async def test_f7_unijornada_ui_compat(client, db):
     assert r_detail.status_code == 200
 
 
+# ============================================================
+# [JORNADAS] Fase 8: escenarios E2E 17-21 (cierra la suite de 21)
+# ============================================================
+@pytest.mark.asyncio
+async def test_quick_add_por_jornada(client, jor_env, db):
+    """17. Quick-add con jornada explícita: asignación confirmed en ESA jornada."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.post(
+        f"/api/events/{jor_env['event_id']}/quick-add",
+        headers=hdr,
+        json={
+            "primer_nombre": "Fantasma",
+            "primer_apellido": "Jornada",
+            "document_type": "CC",
+            "document_number": "91201",
+            "jornada_id": jor_env["j_manana"],
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    rows = await db.execute(
+        select(EventAssignment).where(
+            EventAssignment.event_id == uuid.UUID(jor_env["event_id"]),
+            EventAssignment.jornada_id == uuid.UUID(jor_env["j_manana"]),
+        )
+    )
+    asg = rows.scalar_one()
+    assert asg.status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_coordinator_admit_por_jornada(client, jor_env, db):
+    """18. Coordinador (con cupo en el evento) admite a una jornada específica."""
+    from app.models.events import EventCoordinatorQuota
+    coord_op = await _mk_operator(db, "91301")
+    db.add(EventCoordinatorQuota(
+        event_id=uuid.UUID(jor_env["event_id"]),
+        coordinator_operator_id=coord_op.id,
+        coordinator="COORD TEST",
+        quota=10,
+        stage="evento",
+    ))
+    target = await _mk_operator(db, "91302")
+    await db.commit()
+    coord_token = await _login(client, "91301")
+    resp = await client.post(
+        f"/api/coordinator/events/{jor_env['event_id']}/admit",
+        headers={"Authorization": f"Bearer {coord_token}"},
+        json={"operator_ids": [str(target.id)], "jornada_id": jor_env["j_hoy"]},
+    )
+    assert resp.status_code == 200, resp.text
+    asg = (await db.execute(
+        select(EventAssignment).where(EventAssignment.operator_id == target.id)
+    )).scalar_one()
+    assert str(asg.jornada_id) == jor_env["j_hoy"]
+
+
+@pytest.mark.asyncio
+async def test_batch_stale_resuelve_por_fecha(client, jor_env, db):
+    """19. Bundle STALE (records SIN jornada_id) en evento multi-jornada: la
+    jornada se resuelve por la FECHA del check_in_time — ayer→Día 1,
+    mañana→Día 3 (nunca 'hoy' por accidente al sincronizar tarde)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    ayer_utc = _co_day_at(-1, hour=10).astimezone(timezone.utc).isoformat()
+    manana_utc = _co_day_at(1, hour=10).astimezone(timezone.utc).isoformat()
+    resp = await client.post(
+        "/api/sync/attendance",
+        headers=hdr,
+        json={"records": [
+            {"event_id": jor_env["event_id"], "operator_id": op_id,
+             "check_in_time": ayer_utc, "check_in_method": "manual"},
+            {"event_id": jor_env["event_id"], "operator_id": op_id,
+             "check_in_time": manana_utc, "check_in_method": "manual"},
+        ]},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["synced"] == 2, resp.text
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_manana"]}
+
+
+@pytest.mark.asyncio
+async def test_csv_jornada_inexistente_vacio(client, jor_env):
+    """20. CSV con jornada ajena al evento: 200 con solo encabezado (filtro
+    no genera filas huérfanas)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    r_ci = await client.post(
+        f"/api/sync/events/{jor_env['event_id']}/check-in",
+        headers=hdr,
+        json={"operator_id": str(jor_env["operator"].id),
+              "jornada_id": jor_env["j_ayer"], "method": "manual"},
+    )
+    assert r_ci.status_code == 200, r_ci.text
+    r = await client.get(
+        f"/api/sync/events/{jor_env['event_id']}/attendance-log.csv"
+        f"?jornada_id={uuid.uuid4()}",
+        headers=hdr,
+    )
+    assert r.status_code == 200, r.text
+    lines = [ln for ln in r.text.strip().splitlines() if ln.strip()]
+    assert len(lines) == 1  # solo el encabezado
+
+
+@pytest.mark.asyncio
+async def test_offline_data_needs_por_jornada(client, jor_env, db):
+    """21. offline-data expone jornada_id en staff_needs (cupos por día)."""
+    from app.models.events import EventStaffNeed
+    from app.models.roles import Role
+    role = Role(name="Logistico J", slug="logistico-j", area="Logistica",
+                hierarchy_level=3, is_event_only=True)
+    db.add(role)
+    await db.flush()
+    db.add(EventStaffNeed(
+        event_id=uuid.UUID(jor_env["event_id"]),
+        role_id=role.id,
+        quantity_needed=4,
+        rate_per_shift=80000,
+        stage="evento",
+        jornada_id=uuid.UUID(jor_env["j_hoy"]),
+    ))
+    await db.commit()
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    resp = await client.get(
+        f"/api/sync/events/{jor_env['event_id']}/offline-data", headers=hdr)
+    assert resp.status_code == 200, resp.text
+    needs = resp.json().get("staff_needs", [])
+    match = [n for n in needs if n["role_name"] == "Logistico J"]
+    assert match, needs
+    assert match[0]["jornada_id"] == jor_env["j_hoy"]
+    assert match[0]["quantity_needed"] == 4
+
+
 

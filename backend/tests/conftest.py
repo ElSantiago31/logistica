@@ -77,6 +77,22 @@ def app_settings():
 
 
 @pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """Limpia los contadores del rate limiter (slowapi, storage en memoria)
+    entre tests.
+
+    Suites con muchos login por minuto (p. ej. test_event_jornadas: ~17 en
+    40s) golpeaban el limite de ``20/minute`` del /api/auth/login y fallaban
+    con 429 en el SETUP del fixture. Cada test parte de cero contadores.
+    """
+    try:
+        from app.dependencies.rate_limit import limiter
+        limiter.reset()
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
 def _import_jobs_test_session():
     """Apunta el registro de jobs de importación a la BD de prueba.
 

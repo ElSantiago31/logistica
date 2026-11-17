@@ -12,13 +12,15 @@
 | Fase | Estado |
 |------|--------|
 | 1. Auditoria y analisis | COMPLETADA (aprobada) |
-| 2. Diseno de la solucion | PRESENTADA - espera aprobacion |
-| 3. Modelo de datos y backend | EN CURSO - 3a COMPLETADA (migracion+modelos+CRUD jornadas) |
-| 4. Frontend check-in/asistencia | pendiente |
-| 5. Nomina por jornada | pendiente |
-| 6. Resto del frontend (create/edit/detail) | pendiente |
-| 7. Compatibilidad y transicion | pendiente (absorbida en migracion + validacion) |
-| 8. Pruebas y validacion (21 escenarios) | pendiente |
+| 2. Diseno de la solucion | COMPLETADA (aprobada) |
+| 3. Modelo de datos y backend | COMPLETADA (3a migracion+modelos+CRUD; 3b sync/quick-add/coordinator/planilla) |
+| 4. Frontend check-in/asistencia | COMPLETADA (checkin.html selector de jornada) |
+| 5. Nomina por jornada | COMPLETADA (planilla/payroll por jornada) |
+| 6. Resto del frontend (create/edit/detail) | COMPLETADA |
+| 7. Compatibilidad y transicion | COMPLETADA (backfill 1 jornada/evento; UIs solo con >1) |
+| 8. Pruebas y validacion (21 escenarios) | COMPLETADA (21/21 en test_event_jornadas.py) |
+
+> **FEATURE COMPLETO** — ver "CIERRE FASE 8" al final para resumen y pasos de deploy.
 
 ---
 
@@ -232,17 +234,30 @@ Import Excel: columna ETAPA (`operator_import.py:72`) - precedente para columna 
 - Test dedicado: evento creado SIN jornadas → 1 jornada automatica; paginas
   checkin/payroll/edit/detail renderizan 200 igual que antes. Suite 16/16.
 
-### SIGUIENTE PASO exacto (Fase 8): SUITE E2E 21 ESCENARIOS
-Consolidar los escenarios ya cubiertos en `test_event_jornadas.py` (16 tests) contra la
-lista de 21 del plan original (seccion de diseno Fase 2 arriba); anadir los faltantes.
-Candidatos faltantes probables:
-1. quick-add con jornada_id explicita (backend 3b cubierto; añadir assert UI payload).
-2. coordinator admit con jornada (coordinator.py pasa jornada_id — test API).
-3. batch offline de un dispositivo con bundle STALE (sin jornada_id ni jornadas) en evento
-   multi-jornada → resolucion por fecha del check_in_time (test con fechas de otros dias).
-4. planilla CSV/log de jornada inexistente en evento uni-jornada → 400 o vacio.
-5. needs por jornada en offline-data (`staff_needs.jornada_id` ya expuesto? verificar).
-Al cerrar: marcar IMPLEMENTATION-PLAN jornadas COMPLETO, tag/git log resumen, deploy VPS
-(git pull + docker compose -f docker-compose.prod.yml up -d --build) y prueba humo manual
-en produccion (crear evento 2 jornadas → asignar → check-in día 1 → planilla por jornada).
+### CIERRE FASE 8 (COMPLETADO): SUITE E2E 21 ESCENARIOS
+`tests/test_event_jornadas.py` con **21/21 en verde** (63s). Los 5 faltantes anadidos:
+1. `test_quick_add_por_jornada` — quick-add con `jornada_id` explicita → assignment
+   `confirmed` en ESA jornada.
+2. `test_coordinator_admit_por_jornada` — coordinador con cupo (EventCoordinatorQuota)
+   admite via POST /api/coordinator/events/{id}/admit con `jornada_id` → asignacion
+   en la jornada pedida.
+3. `test_batch_stale_resuelve_por_fecha` — bundle STALE (records SIN jornada_id) en
+   evento multi-jornada: resolucion por FECHA del check_in_time (ayer→J1, manana→J3),
+   nunca "hoy" por sincronizar tarde.
+4. `test_csv_jornada_inexistente_vacio` — attendance-log.csv?jornada_id=<uuid ajeno> →
+   200 con solo encabezado (el filtro no genera filas huerfanas).
+5. `test_offline_data_needs_por_jornada` — offline-data expone `staff_needs.jornada_id`
+   (gap real detectado y corregido en `_get_event_staff_needs`, routers/sync.py).
+
+Fix de infra de tests incluido: fixture autouse `_reset_rate_limiter` en conftest.py —
+la suite hacia ~17 logins en 40s y golpeaba el limite 20/minute de /api/auth/login
+(429 en el setup del fixture). slowapi es en-memoria por proceso; `limiter.reset()`
+entre tests deja contadores a cero sin tocar produccion.
+Regresion: auth_services/operators/checkin_stage/owner_role 46/46 OK.
+
+### Pasos restantes (operacion, fuera de codigo)
+- Deploy VPS: git pull + `docker compose -f docker-compose.prod.yml up -d --build`
+  (la migracion add_event_jornadas hace el backfill 1-jornada-por-evento sola).
+- Prueba humo manual en produccion: crear evento 2 jornadas → asignar → check-in
+  dia 1 → planilla por jornada.
 
