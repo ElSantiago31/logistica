@@ -292,20 +292,34 @@ async def create_event(db: AsyncSession, data: EventCreate, user_id: uuid.UUID) 
         jornada_ids[jor.fecha.date()] = jor.id
     default_jornada_id = next(iter(jornada_ids.values()))
 
-    def _resolve_jornada(jornada_id):
-        """Valida que la jornada pertenezca a este evento; None → default."""
-        if jornada_id is None:
-            return default_jornada_id
-        if jornada_id not in jornada_ids.values():
-            raise HTTPException(400, "jornada_id no pertenece a este evento")
-        return jornada_id
+    def _resolve_jornada(need):
+        """Valida la jornada de un need del payload de CREACIÓN.
+
+        Prioridad: jornada_id (validada contra las jornadas recién creadas) >
+        jornada_fecha (referencia por FECHA: en el create los IDs aún no los
+        conoce el cliente, así que apunta a la jornada de esa fecha dentro
+        del mismo request) > default (primera jornada).
+        """
+        jid = getattr(need, "jornada_id", None)
+        if jid is not None:
+            if jid not in jornada_ids.values():
+                raise HTTPException(400, "jornada_id no pertenece a este evento")
+            return jid
+        jf = getattr(need, "jornada_fecha", None)
+        if jf is not None:
+            if jf not in jornada_ids:
+                raise HTTPException(
+                    400, "jornada_fecha no coincide con ninguna jornada del evento"
+                )
+            return jornada_ids[jf]
+        return default_jornada_id
 
     staff_summary = []
     # Merge defensivo: duplicados (role_id, stage, jornada) en el payload se suman.
     merged_needs: dict[tuple, dict] = {}
     for need in data.staff_needs:
         stage = need.stage or DEFAULT_STAGE
-        jid = _resolve_jornada(getattr(need, "jornada_id", None))
+        jid = _resolve_jornada(need)
         key = (need.role_id, stage, jid)
         if key in merged_needs:
             merged_needs[key]["quantity_needed"] += need.quantity_needed
@@ -399,101 +413,12 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
     else:
         action = "updated"
 
-    # Update staff needs if provided
-    if staff_needs_data is not None:
-        # Get old staff for audit (with role names)
-        result = await db.execute(
-            select(EventStaffNeed).where(EventStaffNeed.event_id == event_id)
-        )
-        existing = result.scalars().all()
-        old_staff = []
-        for sn in existing:
-            role_r = await db.execute(select(Role).where(Role.id == sn.role_id))
-            r = role_r.scalar_one_or_none()
-            old_staff.append({
-                "role_id": str(sn.role_id),
-                "role_name": r.name if r else "Desconocido",
-                "qty": sn.quantity_needed,
-                "rate": sn.rate_per_shift,
-                "education_level": sn.education_level,
-                "stage": sn.stage or DEFAULT_STAGE,
-            })
-        # Validar roles ANTES de borrar los needs existentes (si falla,
-        # el evento conserva su plan de personal original).
-        await _validate_role_ids(db, {n['role_id'] for n in staff_needs_data})
-
-        for sn in existing:
-            await db.delete(sn)
-        await db.flush()
-
-        # Merge defensivo: duplicados (role_id, stage) en el payload se suman.
-        # [JORNADAS] la clave incluye la jornada (validada contra el evento).
-        jor_r = await db.execute(
-            select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
-        )
-        event_jornadas = jor_r.scalars().all()
-        valid_jids = {j.id for j in event_jornadas}
-        default_jid = event_jornadas[0].id if event_jornadas else None
-        merged: dict[tuple, dict] = {}
-        for need in staff_needs_data:
-            stage = need.get('stage') or DEFAULT_STAGE
-            jid = need.get('jornada_id')
-            if jid is not None and jid not in valid_jids:
-                raise HTTPException(400, "jornada_id no pertenece a este evento")
-            if jid is None:
-                jid = default_jid
-            key = (need['role_id'], stage, jid)
-            if key in merged:
-                merged[key]['quantity_needed'] += need['quantity_needed']
-                continue
-            merged[key] = {
-                'role_id': need['role_id'],
-                'quantity_needed': need['quantity_needed'],
-                'rate_per_shift': need.get('rate_per_shift'),
-                'education_level': need.get('education_level'),
-                'stage': stage,
-                'jornada_id': jid,
-            }
-
-        new_staff = []
-        for m in merged.values():
-            role_r = await db.execute(select(Role).where(Role.id == m['role_id']))
-            r = role_r.scalar_one_or_none()
-            sn = EventStaffNeed(event_id=event_id, **m)
-            db.add(sn)
-            new_staff.append({
-                "role_id": str(m['role_id']),
-                "role_name": r.name if r else "Desconocido",
-                "qty": m['quantity_needed'],
-                "rate": m.get('rate_per_shift'),
-                "education_level": m.get('education_level'),
-                "stage": m['stage'],
-            })
-
-        old_sig = sorted((str(s.get('role_id')), str(s.get('stage') or ''), int(s.get('qty') or 0), round(float(s.get('rate') or 0), 2), str(s.get('education_level') or '')) for s in old_staff)
-        new_sig = sorted((str(s.get('role_id')), str(s.get('stage') or ''), int(s.get('qty') or 0), round(float(s.get('rate') or 0), 2), str(s.get('education_level') or '')) for s in new_staff)
-        if old_sig != new_sig:
-            changed_fields["staff_needs"] = {"antes": old_staff, "despues": new_staff}
-
-    # Update coordinator quotas if provided (nuevo flujo)
-    if coordinator_quotas_data is not None:
-        old_quotas_r = await db.execute(
-            select(EventCoordinatorQuota).where(EventCoordinatorQuota.event_id == event_id)
-        )
-        old_quotas = []
-        for q in old_quotas_r.scalars().all():
-            name = await _resolve_coordinator_name(db, q.coordinator_operator_id) if q.coordinator_operator_id else q.coordinator
-            old_quotas.append({"coordinator": name or q.coordinator, "quota": q.quota})
-        new_quotas = await _save_coordinator_quotas(db, event_id, coordinator_quotas_data)
-        old_qsig = sorted((str(q.get('coordinator')), int(q.get('quota') or 0)) for q in old_quotas)
-        new_qsig = sorted((str(q.get('coordinator')), int(q.get('quota') or 0)) for q in new_quotas)
-        if old_qsig != new_qsig:
-            changed_fields["coordinator_quotas"] = {"antes": old_quotas, "despues": new_quotas}
-            if action == "updated" and not changed_fields.get("staff_needs"):
-                action = "staff_updated"
-
-    # [JORNADAS] Reemplazo de jornadas (patrón staff_needs). Protección del
-    # histórico: NO se puede quitar una jornada que ya tiene asignaciones.
+    # [JORNADAS] Reemplazo de jornadas (patrón staff_needs). Corre ANTES del
+    # merge de needs/quotas para que estos validen jornada_id contra el set
+    # NUEVO de jornadas (evita FK violation si el payload quita una jornada a
+    # la que apuntaba un need: da 400 claro en vez de 500 al commit).
+    # Protección del histórico: NO se puede quitar una jornada que ya tiene
+    # asignaciones.
     if jornadas_data is not None:
         old_jor_r = await db.execute(
             select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
@@ -547,6 +472,111 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
             "antes": [str(j.fecha) for j in old_jornadas],
             "despues": [str(j.get('fecha')) for j in jornadas_data],
         }
+
+    # Update staff needs if provided
+    if staff_needs_data is not None:
+        # Get old staff for audit (with role names)
+        result = await db.execute(
+            select(EventStaffNeed).where(EventStaffNeed.event_id == event_id)
+        )
+        existing = result.scalars().all()
+        old_staff = []
+        for sn in existing:
+            role_r = await db.execute(select(Role).where(Role.id == sn.role_id))
+            r = role_r.scalar_one_or_none()
+            old_staff.append({
+                "role_id": str(sn.role_id),
+                "role_name": r.name if r else "Desconocido",
+                "qty": sn.quantity_needed,
+                "rate": sn.rate_per_shift,
+                "education_level": sn.education_level,
+                "stage": sn.stage or DEFAULT_STAGE,
+            })
+        # Validar roles ANTES de borrar los needs existentes (si falla,
+        # el evento conserva su plan de personal original).
+        await _validate_role_ids(db, {n['role_id'] for n in staff_needs_data})
+
+        for sn in existing:
+            await db.delete(sn)
+        await db.flush()
+
+        # Merge defensivo: duplicados (role_id, stage) en el payload se suman.
+        # [JORNADAS] la clave incluye la jornada (validada contra el evento).
+        jor_r = await db.execute(
+            select(EventJornada).where(EventJornada.event_id == event_id).order_by(EventJornada.orden)
+        )
+        event_jornadas = jor_r.scalars().all()
+        valid_jids = {j.id for j in event_jornadas}
+        fecha_to_jid = {j.fecha.date(): j.id for j in event_jornadas}
+        default_jid = event_jornadas[0].id if event_jornadas else None
+        merged: dict[tuple, dict] = {}
+        for need in staff_needs_data:
+            stage = need.get('stage') or DEFAULT_STAGE
+            jid = need.get('jornada_id')
+            if jid is not None and jid not in valid_jids:
+                raise HTTPException(400, "jornada_id no pertenece a este evento")
+            if jid is None:
+                # [JORNADAS] referencia por FECHA (la UI create/edit no siempre
+                # conoce los IDs, p. ej. jornadas recién agregadas en el PUT).
+                jf = need.get('jornada_fecha')
+                if jf is not None:
+                    fd = jf.date() if hasattr(jf, 'date') else jf
+                    jid = fecha_to_jid.get(fd)
+                    if jid is None:
+                        raise HTTPException(
+                            400, "jornada_fecha no coincide con ninguna jornada del evento"
+                        )
+            if jid is None:
+                jid = default_jid
+            key = (need['role_id'], stage, jid)
+            if key in merged:
+                merged[key]['quantity_needed'] += need['quantity_needed']
+                continue
+            merged[key] = {
+                'role_id': need['role_id'],
+                'quantity_needed': need['quantity_needed'],
+                'rate_per_shift': need.get('rate_per_shift'),
+                'education_level': need.get('education_level'),
+                'stage': stage,
+                'jornada_id': jid,
+            }
+
+        new_staff = []
+        for m in merged.values():
+            role_r = await db.execute(select(Role).where(Role.id == m['role_id']))
+            r = role_r.scalar_one_or_none()
+            sn = EventStaffNeed(event_id=event_id, **m)
+            db.add(sn)
+            new_staff.append({
+                "role_id": str(m['role_id']),
+                "role_name": r.name if r else "Desconocido",
+                "qty": m['quantity_needed'],
+                "rate": m.get('rate_per_shift'),
+                "education_level": m.get('education_level'),
+                "stage": m['stage'],
+            })
+
+        old_sig = sorted((str(s.get('role_id')), str(s.get('stage') or ''), int(s.get('qty') or 0), round(float(s.get('rate') or 0), 2), str(s.get('education_level') or '')) for s in old_staff)
+        new_sig = sorted((str(s.get('role_id')), str(s.get('stage') or ''), int(s.get('qty') or 0), round(float(s.get('rate') or 0), 2), str(s.get('education_level') or '')) for s in new_staff)
+        if old_sig != new_sig:
+            changed_fields["staff_needs"] = {"antes": old_staff, "despues": new_staff}
+
+    # Update coordinator quotas if provided (nuevo flujo)
+    if coordinator_quotas_data is not None:
+        old_quotas_r = await db.execute(
+            select(EventCoordinatorQuota).where(EventCoordinatorQuota.event_id == event_id)
+        )
+        old_quotas = []
+        for q in old_quotas_r.scalars().all():
+            name = await _resolve_coordinator_name(db, q.coordinator_operator_id) if q.coordinator_operator_id else q.coordinator
+            old_quotas.append({"coordinator": name or q.coordinator, "quota": q.quota})
+        new_quotas = await _save_coordinator_quotas(db, event_id, coordinator_quotas_data)
+        old_qsig = sorted((str(q.get('coordinator')), int(q.get('quota') or 0)) for q in old_quotas)
+        new_qsig = sorted((str(q.get('coordinator')), int(q.get('quota') or 0)) for q in new_quotas)
+        if old_qsig != new_qsig:
+            changed_fields["coordinator_quotas"] = {"antes": old_quotas, "despues": new_quotas}
+            if action == "updated" and not changed_fields.get("staff_needs"):
+                action = "staff_updated"
 
     # Audit log
     if user_id and changed_fields:
@@ -784,6 +814,7 @@ async def assign_operators(
     programmed_by_name: Optional[str] = None,
     stage: str = DEFAULT_STAGE,
     jornada_id: Optional[uuid.UUID] = None,
+    todas_jornadas: bool = False,
 ) -> List[EventAssignment]:
     """Assign operators to an event. operator_ids can be user_ids or operator_ids.
     If no rate is provided, uses the rate_per_shift from EventStaffNeed for the role.
@@ -806,6 +837,10 @@ async def assign_operators(
     jornada del evento (compatibilidad). Un mismo operador puede tener una
     asignación por (jornada, etapa): en un evento de 3 días puede trabajar
     los 3 días. Raises ValueError si la jornada no pertenece al evento.
+
+    todas_jornadas [JORNADAS]: crea UNA asignación por CADA jornada del
+    evento (el operador queda programado para todos los días). Si llega junto
+    a jornada_id, gana jornada_id.
     """
     if stage not in EVENT_STAGES:
         stage = DEFAULT_STAGE
@@ -823,6 +858,12 @@ async def assign_operators(
             raise ValueError("La jornada indicada no pertenece a este evento")
     elif event_jornadas:
         jornada_id = event_jornadas[0].id
+    # [JORNADAS] todas_jornadas → una asignación por CADA jornada del evento.
+    # El dedup por (evento, jornada, etapa) sigue aplicando por jornada.
+    if todas_jornadas and event_jornadas:
+        jornada_targets = [j.id for j in event_jornadas]
+    else:
+        jornada_targets = [jornada_id]
     # Resolver coordinador (si vino el nuevo flujo): objeto Operator + nombre.
     coord_operator: Optional[Operator] = None
     coord_name: Optional[str] = None
@@ -897,19 +938,6 @@ async def assign_operators(
             })
             continue
 
-        # Check not already assigned to THIS event, jornada AND stage
-        # (mismo operador puede estar en varias jornadas/etapas = doble turno)
-        existing = await db.execute(
-            select(EventAssignment).where(
-                EventAssignment.event_id == event_id,
-                EventAssignment.operator_id == operator.id,
-                EventAssignment.stage == stage,
-                EventAssignment.jornada_id == jornada_id,
-            )
-        )
-        if existing.scalar_one_or_none():
-            continue
-
         # NOTA: un operador PUEDE estar asignado a varios eventos con fechas
         # solapadas (decisión de negocio 2026-10). El solapamiento ya no
         # bloquea aquí; list_available_operators() lo reporta como aviso
@@ -926,27 +954,41 @@ async def assign_operators(
                 op_coord_operator = referrer
                 op_coord_name = await _resolve_coordinator_name(db, referrer.id)
 
-        assignment_kwargs = dict(
-            event_id=event_id,
-            operator_id=operator.id,
-            role_id=role_id,
-            status="invited",
-            invited_at=datetime.now(timezone.utc),
-            rate_applied=rate,
-            stage=stage,
-            jornada_id=jornada_id,
-        )
-        # Estampar coordinador (explícito o referente F11) si se resolvió.
-        if op_coord_operator:
-            assignment_kwargs["programmed_by_operator_id"] = op_coord_operator.id
-            assignment_kwargs["admitted_by_operator_id"] = op_coord_operator.id
-        # Siempre estampar los strings (FK resuelta o nombre legacy/fallback).
-        if op_coord_name:
-            assignment_kwargs["programmed_by"] = op_coord_name
-            assignment_kwargs["admitted_by"] = op_coord_name
-        assignment = EventAssignment(**assignment_kwargs)
-        db.add(assignment)
-        assignments.append(assignment)
+        # [JORNADAS] Una asignación por jornada objetivo (1 por defecto; todas
+        # las del evento con todas_jornadas). Dedup (evento, jornada, etapa):
+        # el mismo operador puede tener una asignación por día y por etapa.
+        for jt in jornada_targets:
+            existing = await db.execute(
+                select(EventAssignment).where(
+                    EventAssignment.event_id == event_id,
+                    EventAssignment.operator_id == operator.id,
+                    EventAssignment.stage == stage,
+                    EventAssignment.jornada_id == jt,
+                )
+            )
+            if existing.scalar_one_or_none():
+                continue
+            assignment_kwargs = dict(
+                event_id=event_id,
+                operator_id=operator.id,
+                role_id=role_id,
+                status="invited",
+                invited_at=datetime.now(timezone.utc),
+                rate_applied=rate,
+                stage=stage,
+                jornada_id=jt,
+            )
+            # Estampar coordinador (explícito o referente F11) si se resolvió.
+            if op_coord_operator:
+                assignment_kwargs["programmed_by_operator_id"] = op_coord_operator.id
+                assignment_kwargs["admitted_by_operator_id"] = op_coord_operator.id
+            # Siempre estampar los strings (FK resuelta o nombre legacy/fallback).
+            if op_coord_name:
+                assignment_kwargs["programmed_by"] = op_coord_name
+                assignment_kwargs["admitted_by"] = op_coord_name
+            assignment = EventAssignment(**assignment_kwargs)
+            db.add(assignment)
+            assignments.append(assignment)
 
     await db.commit()
     if unavailable:

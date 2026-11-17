@@ -261,3 +261,28 @@ Regresion: auth_services/operators/checkin_stage/owner_role 46/46 OK.
 - Prueba humo manual en produccion: crear evento 2 jornadas → asignar → check-in
   dia 1 → planilla por jornada.
 
+### ITERACION POST-FASE 8 (feedback usuario): roles POR FECHA + check-in multi-dia
+Reporte: "no hay manera de asignar que roles necesito para cada fecha" y "solo me
+deja hacerle checkin a un operador en una sola fecha". Causa raiz: el backend ya
+soportaba jornada en needs/assign/attendance, pero la UI nunca enviaba jornada en
+needs y el flujo "Asignar" creaba la asignacion solo en la 1ª jornada (sin
+asignacion en el dia 2, el operador no aparecia en el check-in de ese dia).
+
+Fixes (commit aparte):
+1. **Needs por dia (UI+API)**: `StaffNeedCreate.jornada_fecha` (fecha YYYY-MM-DD;
+   resuelta contra las jornadas del mismo payload en create y contra el set nuevo
+   en PUT — sirve tambien para fechas recien agregadas). Selectores de jornada en
+   cada fila de "Personal Requerido" de event_create/event_edit (visibles solo
+   con 2+ jornadas, sincronizados con el editor de jornadas). event_detail
+   muestra chip 📅 por need/assignment y en los chips inteligentes.
+2. **Asignacion por dia**: `POST /assign` acepta `todas_jornadas: true` (una
+   asignacion por CADA dia) o `jornada_id` especifico. Modal "Asignar" del
+   event_detail con selector (default "Todas las jornadas").
+3. **Reorden del PUT**: el reemplazo de jornadas corre ANTES del merge de
+   needs/quotas → referencias a jornadas eliminadas dan 400 claro (no FK 500).
+4. Tests E2E 22-25 (suite ahora 25): needs por fecha en create, assign todas las
+   jornadas (idempotente), **check-in un registro POR DIA sin 409** (el caso
+   reportado), PUT need por fecha + jornada eliminada → 400.
+   Regresion: assign/import/quick_add/referral/rut/stages/checkin 74/74;
+   payroll/auth 27/27.
+

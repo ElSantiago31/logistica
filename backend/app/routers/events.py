@@ -208,6 +208,7 @@ async def assign_operators(
             programmed_by_name=data.programmed_by_name,
             stage=data.stage,
             jornada_id=data.jornada_id,
+            todas_jornadas=data.todas_jornadas,
         )
     except ValueError as exc:
         # [JORNADAS] jornada que no pertenece al evento

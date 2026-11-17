@@ -759,4 +759,169 @@ async def test_offline_data_needs_por_jornada(client, jor_env, db):
     assert match[0]["quantity_needed"] == 4
 
 
+# ============================================================
+# [JORNADAS] Post-Fase 8: needs por FECHA en create/update y
+# asignación "todas las jornadas" (operador trabajando varios días).
+# ============================================================
+@pytest.mark.asyncio
+async def test_needs_por_fecha_en_create(client, db):
+    """22. CREATE con staff_needs.jornada_fecha: cada cupo cae en su día
+    (en el create el cliente aún no conoce los IDs de jornada)."""
+    from app.models.roles import Role
+    await _mk_admin(db, "91401")
+    role = Role(name="Impulsor J", slug="impulsor-j", area="Mercadeo",
+                hierarchy_level=3, is_event_only=True)
+    db.add(role)
+    await db.commit()
+    token = await _login(client, "91401")
+    d1 = _co_day_at(0).date().isoformat()
+    d2 = _co_day_at(1).date().isoformat()
+    resp = await client.post(
+        "/api/events/",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Evento Needs Por Dia",
+            "location": "Plaza Bolivar",
+            "start_date": _co_day_at(0).isoformat(),
+            "end_date": _co_day_at(1, hour=18).isoformat(),
+            "jornadas": [
+                {"fecha": _co_day_at(0).isoformat(), "label": "Dia 1", "orden": 1},
+                {"fecha": _co_day_at(1).isoformat(), "label": "Dia 2", "orden": 2},
+            ],
+            "staff_needs": [
+                {"role_id": str(role.id), "quantity_needed": 4, "jornada_fecha": d1},
+                {"role_id": str(role.id), "quantity_needed": 6, "jornada_fecha": d2},
+                {"role_id": str(role.id), "quantity_needed": 2},  # sin fecha → 1ª jornada
+            ],
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
+    ev_id = resp.json()["id"]
+    r2 = await client.get(f"/api/events/{ev_id}", headers={"Authorization": f"Bearer {token}"})
+    assert r2.status_code == 200, r2.text
+    ev = r2.json()
+    jids = [j["id"] for j in ev["jornadas"]]
+    needs = {(n["jornada_id"], n["quantity_needed"]) for n in ev["staff_needs"]}
+    assert (jids[0], 6) in needs   # día 1: 4 explícitos + 2 por default (merge suma)
+    assert (jids[1], 6) in needs   # día 2: 6
+    assert all(n["jornada_id"] in jids for n in ev["staff_needs"])
+
+
+@pytest.mark.asyncio
+async def test_assign_todas_las_jornadas(client, jor_env, db):
+    """23. Asignación "todas las jornadas": un assignment por CADA día del
+    evento; repetir la llamada no duplica (dedup por jornada)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    r1 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={"operator_ids": [op_id], "todas_jornadas": True},
+    )
+    assert r1.status_code == 200, r1.text
+    asgs1 = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    assert {str(a.jornada_id) for a in asgs1} == {
+        jor_env["j_ayer"], jor_env["j_hoy"], jor_env["j_manana"],
+    }
+    # Idempotente: el dedup (evento, jornada, etapa, operador) aplica por día
+    r2 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={"operator_ids": [op_id], "todas_jornadas": True},
+    )
+    assert r2.status_code == 200, r2.text
+    asgs2 = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    assert len(asgs2) == 3
+
+
+@pytest.mark.asyncio
+async def test_checkin_una_vez_por_dia_todas_jornadas(client, jor_env, db):
+    """24. E2E del caso real reportado: operador asignado a TODOS los días →
+    check-in día 1 y día 2 SIN 409 (un registro POR DÍA); repetir el día 1
+    → reconcile. El estado checked_in cae en la asignación de cada día."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    r0 = await client.post(
+        f"/api/events/{jor_env['event_id']}/assign",
+        headers=hdr,
+        json={"operator_ids": [op_id], "todas_jornadas": True},
+    )
+    assert r0.status_code == 200, r0.text
+    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+        r = await client.post(
+            f"/api/sync/events/{jor_env['event_id']}/check-in",
+            headers=hdr,
+            json={"operator_id": op_id, "jornada_id": jid, "method": "manual"},
+        )
+        assert r.status_code == 200, f"check-in {jid}: {r.text}"
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+    # Repetir el día 1 → reconcile (200, mismo log, sin duplicar)
+    r_dup = await client.post(
+        f"/api/sync/events/{jor_env['event_id']}/check-in",
+        headers=hdr,
+        json={"operator_id": op_id, "jornada_id": jor_env["j_ayer"], "method": "manual"},
+    )
+    assert r_dup.status_code == 200, r_dup.text
+    assert r_dup.json().get("reconciled") is True
+    logs2 = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    assert len(logs2) == 2
+    # Cada asignación quedó checked_in en SU jornada
+    asgs = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
+    checked = {str(a.jornada_id) for a in asgs if a.status == "checked_in"}
+    assert checked == {jor_env["j_ayer"], jor_env["j_hoy"]}
+
+
+@pytest.mark.asyncio
+async def test_update_need_por_fecha_y_jornada_eliminada(client, jor_env, db):
+    """25. PUT con needs.jornada_fecha (UI edit) + protección: quitar la
+    jornada a la que apunta un need → 400 claro, no 500 de FK."""
+    from app.models.roles import Role
+    role = Role(name="Animador J", slug="animador-j", area="Mercadeo",
+                hierarchy_level=3, is_event_only=True)
+    db.add(role)
+    await db.commit()
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    base = {
+        "name": "Feria Multi Jornada",
+        "location": "Corferias Bogota",
+        "start_date": _co_day_at(-1).isoformat(),
+        "end_date": _co_day_at(1, hour=18).isoformat(),
+        "jornadas": [
+            {"fecha": _co_day_at(-1).isoformat(), "label": "Dia 1", "orden": 1},
+            {"fecha": _co_day_at(0).isoformat(), "label": "Dia 2", "orden": 2},
+            {"fecha": _co_day_at(1).isoformat(), "label": "Dia 3", "orden": 3},
+        ],
+    }
+    d2 = _co_day_at(0).date().isoformat()
+    r = await client.put(
+        f"/api/events/{jor_env['event_id']}",
+        headers=hdr,
+        json={**base, "staff_needs": [
+            {"role_id": str(role.id), "quantity_needed": 3, "jornada_fecha": d2},
+        ]},
+    )
+    assert r.status_code == 200, r.text
+    ev = r.json()
+    assert any(str(n["jornada_id"]) == jor_env["j_hoy"] for n in ev.get("staff_needs", []))
+    # Quitar el Día 2 dejando el need apuntándole → 400 (el merge valida
+    # jornada_fecha contra el set NUEVO de jornadas, no el viejo)
+    sin_d2 = {**base, "jornadas": [
+        {"fecha": _co_day_at(-1).isoformat(), "label": "Dia 1", "orden": 1},
+        {"fecha": _co_day_at(1).isoformat(), "label": "Dia 3", "orden": 2},
+    ]}
+    r2 = await client.put(
+        f"/api/events/{jor_env['event_id']}",
+        headers=hdr,
+        json={**sin_d2, "staff_needs": [
+            {"role_id": str(role.id), "quantity_needed": 3, "jornada_fecha": d2},
+        ]},
+    )
+    assert r2.status_code == 400, r2.text
+
+
 

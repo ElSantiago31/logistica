@@ -227,6 +227,16 @@ Needs, cuotas y asignaciones soportan `stage`: `previa` | `avanzada` | `evento` 
 - `PATCH /api/sync/assignments/{id}/stage`: cambia la etapa de una asignación antes o después del check-in (`{"stage": "desmontaje"}`). Si ya hay check-in, anota `cambio_etapa:OLD->NEW` en el AttendanceLog (visible en el log de ingresos y su CSV).
 - `GET /api/sync/events/{id}/attendance-log.csv`: log completo de ingresos con etapa y notas de cambio de etapa.
 
+### Jornadas / eventos multi-día
+
+Un evento define N **jornadas** (fechas); personal, check-in y nómina son independientes por jornada. Compatibilidad: evento sin `jornadas` = 1 jornada (= `start_date`); los selectores de UI solo aparecen con 2+.
+
+- `POST /api/events/` / `PUT /api/events/{id}`: `jornadas: [{fecha, label, orden}]` (unicidad `(event, fecha)`; el PUT reemplaza el set — no se puede quitar una jornada con asignaciones, 409). Needs/quotas aceptan `jornada_id`; en **create** (y en el PUT, para fechas recién agregadas) aceptan `jornada_fecha` (`YYYY-MM-DD`) que el backend resuelve contra las jornadas del payload (el cliente aún no conoce los IDs). Needs sin jornada → primera jornada. El reemplazo de jornadas corre ANTES del merge de needs para validar referencias contra el set nuevo (400 claro, no FK 500).
+- `POST /api/events/{id}/assign`: acepta `jornada_id` (día específico) o `todas_jornadas: true` (una asignación por CADA día; el operador trabaja todo el evento). Dedup `(event, jornada, stage, operator)`. Sin ninguna → primera jornada (compatibilidad).
+- Check-in (`/api/sync/events/{id}/checkin` y batch `/api/sync/attendance`): `jornada_id` opcional; sin él → única jornada o la que coincide con la fecha del check-in (hora Colombia; el offline puede sincronizarse días después). Un registro de asistencia POR `(event, jornada, operator)`; repetir el día → reconcile. La asignación que pasa a `checked_in` es la de ESA jornada.
+- `GET /api/sync/events/{id}/offline-data`: incluye `jornadas: [{id, fecha, label, orden}]`, `jornada_id` por assignment y por `staff_needs`.
+- CSV `attendance-log.csv?jornada_id=`: filtra ingresos por jornada; planilla por jornada vía `jornada_id` (404/400 si no pertenece al evento).
+
 ### Ciclo de vida de evento
 ```
 draft → published → in_progress → completed

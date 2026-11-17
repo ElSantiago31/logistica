@@ -87,6 +87,7 @@
                 </select>
                 <div class="flex flex-col sm:flex-row gap-2">
                     <select id="assignRole" class="flex-1 border rounded-lg px-3 py-2 text-sm"></select>
+                    <select id="assignJornada" class="border rounded-lg px-3 py-2 text-sm font-medium hidden bg-indigo-50 text-indigo-800" title="Día(s) a los que se asignan los operadores"></select>
                     <p class="text-xs text-gray-400 whitespace-nowrap self-center">ℹ️ La etapa se define en el check-in</p>
                     <label id="cityFilterWrap" class="flex items-center gap-2 border rounded-lg px-3 py-2 text-sm bg-gray-50 cursor-pointer whitespace-nowrap sm:max-w-[50%]">
                         <input type="checkbox" id="cityFilter" onchange="searchOperators(true)" class="rounded">
@@ -244,6 +245,7 @@ async function loadEvent(){
     const sd=new Date(ev.start_date).toLocaleDateString('es-CO'),ed=new Date(ev.end_date).toLocaleDateString('es-CO');
     // [JORNADAS] resumen de días del evento (solo multi-día)
     let jorHtml='';
+    currentEventJornadas=ev.jornadas||[];  // [JORNADAS] chips + selector de asignación
     if(ev.jornadas&&ev.jornadas.length>1){
         const labels=ev.jornadas.map(j=>{
             const d=j.fecha?new Date(j.fecha):null;
@@ -266,6 +268,16 @@ function renderCoordinatorQuotas(quotas){
     div.innerHTML=`<div class="hidden sm:block"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Coordinador</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Etapa</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Cupo</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Usado</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Disponible</th></tr></thead><tbody class="divide-y">${sorted.map(q=>{const used=q.used||0;const available=(q.quota-used);return`<tr><td class="px-4 py-2 font-medium">${q.coordinator}</td><td class="px-4 py-2">${stageBadge(q.stage)}</td><td class="px-4 py-2">${q.quota}</td><td class="px-4 py-2">${used}</td><td class="px-4 py-2 ${available<0?'text-red-600 font-bold':available===0?'text-gray-500':'text-green-600'}">${available}</td></tr>`}).join('')}</tbody></table></div><div class="sm:hidden space-y-2">${sorted.map(q=>{const used=q.used||0;const available=(q.quota-used);return`<div class="border rounded-lg p-3"><div class="flex justify-between"><span class="font-medium text-sm">${q.coordinator}</span>${stageBadge(q.stage)}</div><div class="flex justify-between mt-1"><span class="text-xs text-gray-500">Cupo ${q.quota} · Usado ${used}</span><span class="text-xs ${available<0?'text-red-600 font-bold':'text-gray-500'}">${used}/${q.quota}</span></div></div>`}).join('')}</div>`;
 }
 
+// [JORNADAS] jornadas del evento (chips 📅 y selector del modal de asignación)
+let currentEventJornadas=[];
+function _jornadaChip(jid){
+    if(!jid||currentEventJornadas.length<2)return'';
+    const j=currentEventJornadas.find(x=>x.id===jid);
+    if(!j)return'';
+    const d=j.fecha?new Date(j.fecha):null;
+    const ds=d&&!isNaN(d)?d.toLocaleDateString('es-CO',{day:'numeric',month:'short'}):'';
+    return ` <span class="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 whitespace-nowrap">📅 ${ds}</span>`;
+}
 const EDU_LABELS={primaria:'Primaria',secundaria:'Secundaria',tecnico:'Técnico',tecnologo:'Tecnólogo',universitario:'Universitario',postgrado:'Postgrado'};
 function renderStaffNeeds(needs,byStage){
     currentStaffNeeds=needs;const div=document.getElementById('staffNeedsTable');
@@ -280,7 +292,7 @@ function renderStaffNeeds(needs,byStage){
     const sorted=[...needs].sort((a,b)=>stageOrder(a.stage)-stageOrder(b.stage));
     div.innerHTML=stageSummary+`
     <div class="hidden sm:block">
-        <table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Rol</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Etapa</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Necesarios</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Confirmados</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Costo/turno</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Educación min.</th></tr></thead><tbody class="divide-y">${sorted.map(n=>`<tr><td class="px-4 py-2 font-medium">${n.role_name||'Sin rol'}</td><td class="px-4 py-2">${stageBadge(n.stage)}</td><td class="px-4 py-2">${n.quantity_needed}</td><td class="px-4 py-2">${n.quantity_confirmed}</td><td class="px-4 py-2">${n.rate_per_shift?'$'+n.rate_per_shift.toLocaleString('es-CO'):'-'}</td><td class="px-4 py-2">${n.education_level?EDU_LABELS[n.education_level]||n.education_level:'<span class="text-gray-400">-</span>'}</td></tr>`).join('')}</tbody></table>
+        <table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Rol</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Etapa</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Necesarios</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Confirmados</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Costo/turno</th><th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Educación min.</th></tr></thead><tbody class="divide-y">${sorted.map(n=>`<tr><td class="px-4 py-2 font-medium">${n.role_name||'Sin rol'}</td><td class="px-4 py-2">${stageBadge(n.stage)}${_jornadaChip(n.jornada_id)}</td><td class="px-4 py-2">${n.quantity_needed}</td><td class="px-4 py-2">${n.quantity_confirmed}</td><td class="px-4 py-2">${n.rate_per_shift?'$'+n.rate_per_shift.toLocaleString('es-CO'):'-'}</td><td class="px-4 py-2">${n.education_level?EDU_LABELS[n.education_level]||n.education_level:'<span class="text-gray-400">-</span>'}</td></tr>`).join('')}</tbody></table>
     </div>
     <div class="sm:hidden space-y-2">
         ${sorted.map(n=>{
@@ -289,7 +301,7 @@ function renderStaffNeeds(needs,byStage){
             const barColor=pct>100?'bg-amber-500':'bg-blue-600';
             const overBadge=pct>100?` <span class="text-amber-600 font-medium">(+${n.quantity_confirmed-n.quantity_needed})</span>`:'';
             return`<div class="border rounded-lg p-3">
-            <div class="flex justify-between items-center mb-1"><span class="font-medium text-sm">${n.role_name||'Sin rol'}</span>${stageBadge(n.stage)}</div>
+            <div class="flex justify-between items-center mb-1"><span class="font-medium text-sm">${n.role_name||'Sin rol'}</span><span>${stageBadge(n.stage)}${_jornadaChip(n.jornada_id)}</span></div>
             <div class="flex items-center justify-between"><span class="text-xs text-gray-600">${n.quantity_confirmed}/${n.quantity_needed}${overBadge}</span><div class="w-16 bg-gray-200 rounded-full h-1.5"><div class="${barColor} h-1.5 rounded-full" style="width:${barPct}%"></div></div></div>
             <div class="text-xs text-gray-500 mt-1">${n.rate_per_shift?'$'+n.rate_per_shift.toLocaleString('es-CO'):'-'}${n.education_level?' · 🎓 '+(EDU_LABELS[n.education_level]||n.education_level):''}</div>
         </div>`}).join('')}
@@ -324,7 +336,7 @@ function _assignmentRowHtml(a){
         <td class="px-4 py-2 font-medium">${a.operator_name}${a.is_event_only?EVENT_ONLY_BADGE:''}${a.double_shift?DOUBLE_SHIFT_BADGE:''}</td>
         <td class="px-4 py-2 text-sm">${a.operator_document_number?((a.operator_document_type||'')+' '+a.operator_document_number).trim():'-'}</td>
         <td class="px-4 py-2 text-sm">${a.role_name||'-'}</td>
-        <td class="px-4 py-2">${stageBadge(a.stage)}</td>
+        <td class="px-4 py-2">${stageBadge(a.stage)}${_jornadaChip(a.jornada_id)}</td>
         <td class="px-4 py-2"><span class="px-2 py-1 rounded-full text-xs font-medium ${_SC[a.status]||'bg-gray-100'}">${_SL[a.status]||a.status}</span></td>
         <td class="px-4 py-2 text-sm">${a.rate_applied?'$'+a.rate_applied.toLocaleString('es-CO'):'-'}</td>
         <td class="px-4 py-2"><select onchange="changeAssignmentStatus('${a.id}',this.value)" class="text-xs border rounded px-2 py-1 bg-white"><option value="">Cambiar...</option><option value="confirmed" ${a.status==='confirmed'?'disabled':''}>✅ Confirmar</option><option value="rejected" ${a.status==='rejected'?'disabled':''}>❌ Rechazar</option><option value="standby" ${a.status==='standby'?'disabled':''}>⏳ En espera</option><option value="no_show" ${a.status==='no_show'?'disabled':''}>🚫 No asistió</option><option value="sin_acreditacion" ${a.status==='sin_acreditacion'?'disabled':''}>⚠️ Sin Acreditación</option><option value="invited" ${a.status==='invited'?'disabled':''}>📩 Invitado</option><option value="remove" class="text-red-600 font-medium">🗑️ Eliminar</option></select></td>
@@ -335,7 +347,7 @@ function _assignmentCardHtml(a){
     return `<div class="border rounded-lg p-3 space-y-2">
         <div class="flex justify-between items-start">
             <div><div class="font-medium text-sm">${a.operator_name}${a.is_event_only?'<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">SOLO EVENTO</span></div>':''}${a.double_shift?'<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">DOBLE TURNO</span></div>':''}</div><div class="text-xs text-gray-500">${a.operator_document_number?((a.operator_document_type||'')+' '+a.operator_document_number).trim():'-'}</div></div>
-            <div class="flex flex-col items-end gap-1">${stageBadge(a.stage)}<span class="px-2 py-1 rounded-full text-xs font-medium ${_SC[a.status]||'bg-gray-100'}">${_SL[a.status]||a.status}</span></div>
+            <div class="flex flex-col items-end gap-1">${stageBadge(a.stage)}${_jornadaChip(a.jornada_id)}<span class="px-2 py-1 rounded-full text-xs font-medium ${_SC[a.status]||'bg-gray-100'}">${_SL[a.status]||a.status}</span></div>
         </div>
         <div class="flex justify-between text-xs text-gray-600"><span>Rol: ${a.role_name||'-'}</span><span>${a.rate_applied?'$'+a.rate_applied.toLocaleString('es-CO'):'-'}</span></div>
         <select onchange="changeAssignmentStatus('${a.id}',this.value)" class="w-full text-xs border rounded px-2 py-1.5 bg-white"><option value="">Cambiar estado...</option><option value="confirmed" ${a.status==='confirmed'?'disabled':''}>✅ Confirmar</option><option value="rejected" ${a.status==='rejected'?'disabled':''}>❌ Rechazar</option><option value="standby" ${a.status==='standby'?'disabled':''}>⏳ En espera</option><option value="no_show" ${a.status==='no_show'?'disabled':''}>🚫 No asistió</option><option value="sin_acreditacion" ${a.status==='sin_acreditacion'?'disabled':''}>⚠️ Sin Acreditación</option><option value="invited" ${a.status==='invited'?'disabled':''}>📩 Invitado</option><option value="remove" class="text-red-600 font-medium">🗑️ Eliminar</option></select>
@@ -431,6 +443,23 @@ function showAssignModal(){
     }
     // Poblar selector de coordinador (todos los cupos, con etapa)
     refreshCoordinatorOptions();
+    // [JORNADAS] selector de día: solo en eventos multi-jornada. Default
+    // "Todas" = una asignación por cada día (el operador trabaja todo el evento).
+    const jorSel=document.getElementById('assignJornada');
+    if(jorSel){
+        if(currentEventJornadas.length>1){
+            jorSel.innerHTML='<option value="__all__">📅 Todas las jornadas</option>'+currentEventJornadas.map(j=>{
+                const d=j.fecha?new Date(j.fecha):null;
+                const ds=d&&!isNaN(d)?d.toLocaleDateString('es-CO',{day:'numeric',month:'short'}):'';
+                return `<option value="${j.id}">Solo ${ds}</option>`;
+            }).join('');
+            jorSel.value='__all__';
+            jorSel.classList.remove('hidden');
+        }else{
+            jorSel.innerHTML='';
+            jorSel.classList.add('hidden');
+        }
+    }
 
     const chips=document.getElementById('smartChips');
     if(currentStaffNeeds.length){
@@ -438,7 +467,8 @@ function showAssignModal(){
             const missing=n.quantity_needed-n.quantity_confirmed;
             if(missing<=0)return'';
             const stage=n.stage||'evento';
-            const label=`${n.role_name||'Rol'} (${STAGE_LABELS[stage]||stage}): faltan ${missing}${n.education_level?' (🎓 '+(EDU_LABELS[n.education_level]||n.education_level)+')':''}`;
+            const jtxt=(()=>{const c=_jornadaChip(n.jornada_id);return c?c.replace(/<[^>]+>/g,'').trim():'';})();
+            const label=`${n.role_name||'Rol'} (${STAGE_LABELS[stage]||stage})${jtxt?' '+jtxt:''}: faltan ${missing}${n.education_level?' (🎓 '+(EDU_LABELS[n.education_level]||n.education_level)+')':''}`;
             return`<button type="button" onclick="applySmartFilter('${n.role_id||''}','${n.education_level||''}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition">🎯 ${label}</button>`;
         }).join('');
     }else{chips.innerHTML=''}
@@ -596,6 +626,13 @@ async function assignSelected(){
     // [ETAPAS] Sin stage: el backend asigna 'evento' por defecto; la etapa
     // final de cada operador se define en el check-in del evento.
     const body={operator_ids:Array.from(selectedOps),role_id:roleId,programmed_by_operator_id:coordId,programmed_by_name:coordName};
+    // [JORNADAS] día(s) objetivo: "Todas" → una asignación por jornada;
+    // día específico → jornada_id (mutuamente excluyentes).
+    const jorSel=document.getElementById('assignJornada');
+    if(jorSel&&!jorSel.classList.contains('hidden')){
+        if(jorSel.value==='__all__') body.todas_jornadas=true;
+        else if(jorSel.value) body.jornada_id=jorSel.value;
+    }
     const res=await fetch(`/api/events/${EVENT_ID}/assign`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
     if(res.ok){showToast('Asignados','bg-green-500');closeAssignModal();loadEvent()}
     else{const d=await res.json().catch(()=>({}));showToast(d.detail||'Error','bg-red-500')}

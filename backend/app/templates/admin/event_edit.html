@@ -164,6 +164,25 @@ function renumberJornadas(){
     if(hint) hint.textContent = n===0
         ? 'Sin jornadas definidas el evento tiene 1 jornada (la fecha de inicio).'
         : n+' jornada(s): el personal, el check-in y la nómina se gestionan por día.';
+    refreshNeedJornadaOptions();
+}
+// [JORNADAS] Opciones de jornada de cada fila de "Personal Requerido".
+// El valor es la FECHA (YYYY-MM-DD): funciona igual para jornadas existentes
+// y para fechas recién agregadas en el editor (el backend resuelve por fecha).
+function refreshNeedJornadaOptions(){
+    const rows=Array.from(document.querySelectorAll('#jornadaRows .jornada-row .jornada-fecha'))
+        .map(i=>i.value).filter(Boolean);
+    const fechas=rows.length?rows:currentJornadas.map(j=>j.fecha?String(j.fecha).slice(0,10):'').filter(Boolean);
+    document.querySelectorAll('.staff-jornada').forEach(sel=>{
+        const prev=sel.value;
+        sel.innerHTML='<option value="">Todas (1ª jornada)</option>'+fechas.map((f,i)=>{
+            const known=currentJornadas.find(j=>j.fecha&&String(j.fecha).slice(0,10)===f);
+            const lbl=known?((known.label&&known.label.trim())?known.label:'Día '+(i+1)):'Día '+(i+1)+' (nueva)';
+            return `<option value="${f}">📅 ${lbl} · ${f}</option>`;
+        }).join('');
+        sel.value=fechas.includes(prev)?prev:'';
+        sel.classList.toggle('hidden',fechas.length<2);
+    });
 }
 // Fechas del editor → formato del backend (ISO, 8:00 am Bogotá).
 function collectJornadas(){
@@ -223,13 +242,13 @@ async function loadRoles(){
     roles=data.items||data;
 }
 
-function addStaffRow(roleId='',qty=1,rate='',edu='',stage=''){
+function addStaffRow(roleId='',qty=1,rate='',edu='',stage='',jornadaFecha=''){
     const st=STAGES.includes(stage)&&stage?stage:currentStage();
     const div=document.getElementById('staffRows');
     const opts=roles.map(r=>`<option value="${r.id}" ${r.id===roleId?'selected':''}>${r.name}</option>`).join('');
     const eduOpts=`<option value="">Sin requisito</option><option value="primaria" ${edu==='primaria'?'selected':''}>Primaria</option><option value="secundaria" ${edu==='secundaria'?'selected':''}>Secundaria</option><option value="tecnico" ${edu==='tecnico'?'selected':''}>Tecnico</option><option value="tecnologo" ${edu==='tecnologo'?'selected':''}>Tecnologo</option><option value="universitario" ${edu==='universitario'?'selected':''}>Universitario</option><option value="postgrado" ${edu==='postgrado'?'selected':''}>Postgrado</option>`;
     const row=document.createElement('div');
-    row.className='grid grid-cols-2 sm:grid-cols-[1fr_80px_130px_130px_40px] gap-2 items-center';
+    row.className='grid grid-cols-2 sm:grid-cols-[1fr_70px_115px_115px_150px_36px] gap-2 items-center';
     row.dataset.stage=st;
     row.title='Etapa: '+STAGE_LABELS[st];
     row.innerHTML=`
@@ -237,8 +256,12 @@ function addStaffRow(roleId='',qty=1,rate='',edu='',stage=''){
         <input type="number" class="staff-qty border rounded-lg px-3 py-2 text-sm" min="1" value="${qty}" placeholder="Cant.">
         <input type="number" class="staff-rate border rounded-lg px-3 py-2 text-sm" step="1" value="${rate||''}" placeholder="Costo/turno $">
         <select class="staff-edu border rounded-lg px-2 py-2 text-xs">${eduOpts}</select>
+        <select class="staff-jornada border rounded-lg px-2 py-2 text-xs hidden" title="Jornada (día) a la que aplica este cupo"><option value="">Todas (1ª jornada)</option></select>
         <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
     div.appendChild(row);
+    const jsel=row.querySelector('.staff-jornada');
+    if(jsel&&jornadaFecha) jsel.value=jornadaFecha;  // [JORNADAS] día actual del cupo
+    refreshNeedJornadaOptions();
     applyStageFilter();
 }
 
@@ -415,6 +438,8 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// [JORNADAS] jornadas actuales del evento (para los selects de needs por día)
+let currentJornadas=[];
 async function loadEvent(){
     const token=getToken();
     const res=await fetch(`/api/events/${EVENT_ID}`,{headers:{'Authorization':'Bearer '+token}});
@@ -448,6 +473,7 @@ async function loadEvent(){
     // [JORNADAS] precargar jornadas existentes (multi-día). Nota: el PUT
     // reemplaza el listado completo; eliminar una jornada con asignaciones
     // lo bloquea el backend con 409 (histórico protegido).
+    currentJornadas=ev.jornadas||[];  // [JORNADAS] selects de needs por día
     if(ev.jornadas && ev.jornadas.length>1){
         const toDateInput=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
         ev.jornadas.forEach(j=>{
@@ -455,10 +481,11 @@ async function loadEvent(){
             addJornadaRow(d&&!isNaN(d)?toDateInput(d):'');
         });
     }
-    // Load existing staff needs
+    // Load existing staff needs ([JORNADAS] preselecciona el día del cupo)
     await loadRoles();
     if(ev.staff_needs&&ev.staff_needs.length){
-        ev.staff_needs.forEach(n=>addStaffRow(n.role_id,n.quantity_needed,n.rate_per_shift||'',n.education_level||'',n.stage||'evento'));
+        const jfecha=jid=>{const j=currentJornadas.find(x=>x.id===jid);return j&&j.fecha?String(j.fecha).slice(0,10):'';};
+        ev.staff_needs.forEach(n=>addStaffRow(n.role_id,n.quantity_needed,n.rate_per_shift||'',n.education_level||'',n.stage||'evento',jfecha(n.jornada_id)));
     }
     // Load staff system assignments
     await loadStaffUsers();
@@ -487,7 +514,9 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
         const qty=parseInt(row.querySelector('.staff-qty').value)||0;
         const rate=parseFloat(row.querySelector('.staff-rate').value)||null;
         const edu=row.querySelector('.staff-edu').value||null;
-        if(roleId&&qty>0) staffNeeds.push({role_id:roleId,quantity_needed:qty,rate_per_shift:rate,education_level:edu||null,stage:row.dataset.stage||'evento'});
+        const jsel=row.querySelector('.staff-jornada');
+        const jfecha=(jsel&&jsel.value)?jsel.value:null;  // [JORNADAS] día del cupo
+        if(roleId&&qty>0) staffNeeds.push({role_id:roleId,quantity_needed:qty,rate_per_shift:rate,education_level:edu||null,stage:row.dataset.stage||'evento',jornada_fecha:jfecha});
     });
     const body={
         name:document.getElementById('name').value,

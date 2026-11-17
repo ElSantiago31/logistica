@@ -1,6 +1,6 @@
 """Pydantic schemas for Events."""
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List
 
 from pydantic import BaseModel, Field, model_validator
@@ -44,6 +44,10 @@ class StaffNeedCreate(BaseModel):
     education_level: Optional[str] = Field(None, description="Nivel educativo minimo requerido")
     stage: str = Field(DEFAULT_STAGE, pattern=_STAGE_PATTERN, description="Etapa: previa|avanzada|evento|desmontaje")
     jornada_id: Optional[uuid.UUID] = Field(None, description="Jornada (fecha). Null = jornada por defecto")
+    # [JORNADAS] Referencia por FECHA (solo create): las jornadas se crean en
+    # el mismo request y el cliente aún no conoce sus IDs. El backend resuelve
+    # la fecha contra las jornadas del payload. En update usar jornada_id.
+    jornada_fecha: Optional[date] = Field(None, description="Jornada por fecha (create): debe coincidir con una jornada del payload")
 
 
 class StaffNeedResponse(BaseModel):
@@ -220,6 +224,9 @@ class AssignOperatorsRequest(BaseModel):
     # [JORNADAS] jornada a la que se asignan los operadores.
     # None → primera jornada del evento (compatibilidad con clientes actuales).
     jornada_id: Optional[uuid.UUID] = None
+    # [JORNADAS] true → una asignación por CADA jornada del evento (el operador
+    # trabaja todos los días). Si llega junto a jornada_id, gana jornada_id.
+    todas_jornadas: bool = False
     # Operador-coordinador que programa/admite a estos operadores (nuevo flujo).
     programmed_by_operator_id: Optional[uuid.UUID] = None
     # Nombre del coordinador (flujo legacy / fallback si no hay operator_id).
