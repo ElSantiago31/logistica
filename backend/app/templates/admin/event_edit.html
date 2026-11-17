@@ -164,25 +164,49 @@ function renumberJornadas(){
     if(hint) hint.textContent = n===0
         ? 'Sin jornadas definidas el evento tiene 1 jornada (la fecha de inicio).'
         : n+' jornada(s): el personal, el check-in y la nómina se gestionan por día.';
-    refreshNeedJornadaOptions();
+    _renderNeedGroups();
 }
-// [JORNADAS] Opciones de jornada de cada fila de "Personal Requerido".
-// El valor es la FECHA (YYYY-MM-DD): funciona igual para jornadas existentes
-// y para fechas recién agregadas en el editor (el backend resuelve por fecha).
-function refreshNeedJornadaOptions(){
+// [JORNADAS] Fechas objetivo: las del editor de jornadas si hay, si no las
+// jornadas actuales del evento (evento de 1 día → un solo apartado general).
+function _needJornadaFechas(){
     const rows=Array.from(document.querySelectorAll('#jornadaRows .jornada-row .jornada-fecha'))
         .map(i=>i.value).filter(Boolean);
-    const fechas=rows.length?rows:currentJornadas.map(j=>j.fecha?String(j.fecha).slice(0,10):'').filter(Boolean);
-    document.querySelectorAll('.staff-jornada').forEach(sel=>{
-        const prev=sel.value;
-        sel.innerHTML='<option value="">Todas (1ª jornada)</option>'+fechas.map((f,i)=>{
-            const known=currentJornadas.find(j=>j.fecha&&String(j.fecha).slice(0,10)===f);
-            const lbl=known?((known.label&&known.label.trim())?known.label:'Día '+(i+1)):'Día '+(i+1)+' (nueva)';
-            return `<option value="${f}">📅 ${lbl} · ${f}</option>`;
-        }).join('');
-        sel.value=fechas.includes(prev)?prev:'';
-        sel.classList.toggle('hidden',fechas.length<2);
+    if(rows.length)return rows;
+    return currentJornadas.map(j=>j.fecha?String(j.fecha).slice(0,10):'').filter(Boolean);
+}
+// [JORNADAS] Apartados por día del "Personal Requerido": cada jornada tiene
+// su propia sección con sus filas; el día de una fila ES su apartado (sin
+// selects por fila). Las filas existentes se conservan (solo se mueven).
+function _renderNeedGroups(){
+    const wrap=document.getElementById('staffRows');
+    if(!wrap)return;
+    const fechas=_needJornadaFechas();
+    const multi=fechas.length>1;
+    const wanted=multi?['',...fechas]:[''];
+    const rowsByJ={};
+    wrap.querySelectorAll('.need-row').forEach(r=>{
+        if(!wanted.includes(r.dataset.jornada||'')) r.dataset.jornada='';  // día eliminado → General
+        const key=r.dataset.jornada||'';
+        (rowsByJ[key]=rowsByJ[key]||[]).push(r);
     });
+    wrap.innerHTML='';
+    wanted.forEach(j=>{
+        const idx=fechas.indexOf(j);
+        const known=currentJornadas.find(x=>x.fecha&&String(x.fecha).slice(0,10)===j);
+        const jlabel=(known&&known.label&&known.label.trim())?known.label:'Día '+(idx+1);
+        const title=j===''?'📋 General (aplica a la 1ª jornada)':'📅 '+jlabel+' · '+j;
+        const g=document.createElement('div');
+        g.className='need-jgroup';
+        g.dataset.jfecha=j;
+        g.innerHTML=(multi?`<div class="flex justify-between items-center mb-2">
+            <span class="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-1">${title}</span>
+            <button type="button" onclick="addStaffRow('${j}')" class="text-blue-600 hover:text-blue-800 text-xs font-medium whitespace-nowrap">+ Rol en este día</button>
+        </div>`:'')+'<div class="jgroup-rows space-y-2"></div>';
+        wrap.appendChild(g);
+        const rc=g.querySelector('.jgroup-rows');
+        (rowsByJ[j]||[]).forEach(r=>rc.appendChild(r));
+    });
+    applyStageFilter();
 }
 // Fechas del editor → formato del backend (ISO, 8:00 am Bogotá).
 function collectJornadas(){
@@ -215,8 +239,13 @@ function switchStage(stage){
 }
 function applyStageFilter(){
     const st=currentStageVal;
-    document.querySelectorAll('#staffRows > div[data-stage], #quotaRows > div[data-stage]').forEach(row=>{
+    document.querySelectorAll('#staffRows .need-row[data-stage], #quotaRows > div[data-stage]').forEach(row=>{
         row.classList.toggle('stage-hidden',row.dataset.stage!==st);
+    });
+    // [JORNADAS] ocultar apartados del Personal Requerido sin filas visibles
+    document.querySelectorAll('#staffRows .need-jgroup').forEach(g=>{
+        const vis=[...g.querySelectorAll('.need-row')].some(r=>r.dataset.stage===st);
+        g.classList.toggle('stage-hidden',!vis);
     });
     const lbl='· Etapa: '+STAGE_LABELS[st];
     const n=document.getElementById('needsStageLabel'); if(n)n.textContent=lbl;
@@ -226,7 +255,7 @@ function applyStageFilter(){
 function updateTabCounts(){
     document.querySelectorAll('#stageTabs .stage-tab').forEach(b=>{
         const s=b.dataset.stage;
-        const needs=document.querySelectorAll('#staffRows > div[data-stage="'+s+'"]').length;
+        const needs=document.querySelectorAll('#staffRows .need-row[data-stage="'+s+'"]').length;
         const quotas=document.querySelectorAll('#quotaRows > div[data-stage="'+s+'"]').length;
         b.textContent=STAGE_LABELS[s]+' ('+(needs+quotas)+')';
     });
@@ -248,21 +277,18 @@ function addStaffRow(roleId='',qty=1,rate='',edu='',stage='',jornadaFecha=''){
     const opts=roles.map(r=>`<option value="${r.id}" ${r.id===roleId?'selected':''}>${r.name}</option>`).join('');
     const eduOpts=`<option value="">Sin requisito</option><option value="primaria" ${edu==='primaria'?'selected':''}>Primaria</option><option value="secundaria" ${edu==='secundaria'?'selected':''}>Secundaria</option><option value="tecnico" ${edu==='tecnico'?'selected':''}>Tecnico</option><option value="tecnologo" ${edu==='tecnologo'?'selected':''}>Tecnologo</option><option value="universitario" ${edu==='universitario'?'selected':''}>Universitario</option><option value="postgrado" ${edu==='postgrado'?'selected':''}>Postgrado</option>`;
     const row=document.createElement('div');
-    row.className='grid grid-cols-2 sm:grid-cols-[1fr_70px_115px_115px_150px_36px] gap-2 items-center';
+    row.className='need-row grid grid-cols-2 sm:grid-cols-[1fr_80px_130px_130px_40px] gap-2 items-center';
     row.dataset.stage=st;
+    row.dataset.jornada=jornadaFecha||'';  // [JORNADAS] apartado (día) de esta fila
     row.title='Etapa: '+STAGE_LABELS[st];
     row.innerHTML=`
         <select class="staff-role border rounded-lg px-3 py-2 text-sm col-span-2 sm:col-span-1"><option value="">Seleccionar rol</option>${opts}</select>
         <input type="number" class="staff-qty border rounded-lg px-3 py-2 text-sm" min="1" value="${qty}" placeholder="Cant.">
         <input type="number" class="staff-rate border rounded-lg px-3 py-2 text-sm" step="1" value="${rate||''}" placeholder="Costo/turno $">
         <select class="staff-edu border rounded-lg px-2 py-2 text-xs">${eduOpts}</select>
-        <select class="staff-jornada border rounded-lg px-2 py-2 text-xs hidden" title="Jornada (día) a la que aplica este cupo"><option value="">Todas (1ª jornada)</option></select>
         <button type="button" onclick="this.parentElement.remove();updateTabCounts()" class="text-red-500 hover:text-red-700 text-lg justify-self-center">✕</button>`;
     div.appendChild(row);
-    const jsel=row.querySelector('.staff-jornada');
-    if(jsel&&jornadaFecha) jsel.value=jornadaFecha;  // [JORNADAS] día actual del cupo
-    refreshNeedJornadaOptions();
-    applyStageFilter();
+    _renderNeedGroups();  // la ubica en su apartado por día (+ filtro de etapa)
 }
 
 let allStaffUsers = [];
@@ -509,14 +535,13 @@ document.getElementById('eventForm').addEventListener('submit',async(e)=>{
     if(_jornadasDuplicadas()){showToast('Hay jornadas con la misma fecha (cada día debe ser único)','bg-red-500');return;}
     const token=getToken();
     const staffNeeds=[];
-    document.querySelectorAll('#staffRows > div').forEach(row=>{
+    document.querySelectorAll('#staffRows .need-row').forEach(row=>{
         const roleId=row.querySelector('.staff-role').value;
         const qty=parseInt(row.querySelector('.staff-qty').value)||0;
         const rate=parseFloat(row.querySelector('.staff-rate').value)||null;
         const edu=row.querySelector('.staff-edu').value||null;
-        const jsel=row.querySelector('.staff-jornada');
-        const jfecha=(jsel&&jsel.value)?jsel.value:null;  // [JORNADAS] día del cupo
-        if(roleId&&qty>0) staffNeeds.push({role_id:roleId,quantity_needed:qty,rate_per_shift:rate,education_level:edu||null,stage:row.dataset.stage||'evento',jornada_fecha:jfecha});
+        const jfecha=row.dataset.jornada||'';  // [JORNADAS] día del cupo (su apartado)
+        if(roleId&&qty>0) staffNeeds.push({role_id:roleId,quantity_needed:qty,rate_per_shift:rate,education_level:edu||null,stage:row.dataset.stage||'evento',jornada_fecha:jfecha||null});
     });
     const body={
         name:document.getElementById('name').value,

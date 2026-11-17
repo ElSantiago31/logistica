@@ -286,3 +286,16 @@ Fixes (commit aparte):
    Regresion: assign/import/quick_add/referral/rut/stages/checkin 74/74;
    payroll/auth 27/27.
 
+### ITERACION 2 (feedback UI): APARTADOS POR JORNADA
+"Se ve muy desorganizado, crea apartados distintos para cada jornada":
+- **event_detail**: barra de pestañas "📅 Por jornada" (Todas + un tab por día con
+  conteo de asignaciones) que FILTRA el Personal Requerido y las Asignaciones.
+  Solo visible en multi-jornada.
+- **event_create/event_edit**: el "Personal Requerido" pasa de lista plana con
+  select de día por fila a SECCIONES por jornada ("📋 General (1ª jornada)" +
+  "📅 Día N · fecha"), cada una con su botón "+ Rol en este día". El día de una
+  fila ES su apartado (dataset.jornada); eliminar una jornada del editor mueve
+  sus filas a General. Selectores internos actualizados (.need-row anidadas en
+  .need-jgroup) para filtro de etapa, conteo de tabs y collect del submit.
+- Validacion: suite 25/25 + JS parse OK en las 3 plantillas.
+
