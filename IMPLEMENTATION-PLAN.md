@@ -299,3 +299,15 @@ Fixes (commit aparte):
   .need-jgroup) para filtro de etapa, conteo de tabs y collect del submit.
 - Validacion: suite 25/25 + JS parse OK en las 3 plantillas.
 
+### ITERACION 3 (feedback UI): PESTANAS POR FECHA (patron etapas)
+"Genera botones por cada fecha creada, como las de etapa; al elegir uno aparece
+la seccion de agregar personal y se agrega solo a esa fecha":
+- create/edit: barra `#jornadaTabsBar` con UN BOTON POR FECHA ("📅 Día N · fecha (n)"),
+  identico al patron de las pestañas de etapa. La activa (_activeJfecha) filtra
+  las filas visibles y recibe las filas nuevas del "+ Agregar rol". Agregar o
+  quitar fechas en el editor de jornadas regenera los botones (filas de un día
+  borrado vuelven a la 1ª fecha). Sin pestañas con <2 fechas.
+- Se eliminan las cabeceras de seccion apiladas de la iteracion 2 (la pestana
+  ES el apartado); contenedores .need-jgroup sin cabecera siguen ordenando las
+  filas por dia para el collect (jornada_fecha por fila).
+
