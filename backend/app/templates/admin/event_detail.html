@@ -354,9 +354,21 @@ let allAssignments=[];
 let assignmentsPage=0;
 let assignmentsFilter='';
 let assignmentsStageFilter='';
+let assignmentsSearch='';
 const ASSIGNMENTS_PER_PAGE=25;
 const _SL={invited:'Invitado',confirmed:'Confirmado',rejected:'Rechazado',standby:'En espera',no_show:'No asistió',checked_in:'Check-in',sin_acreditacion:'Sin Acreditación'};
 const _SC={invited:'bg-yellow-100 text-yellow-800',confirmed:'bg-green-100 text-green-800',rejected:'bg-red-100 text-red-800',standby:'bg-gray-100 text-gray-800',no_show:'bg-red-100 text-red-800',checked_in:'bg-blue-100 text-blue-800',sin_acreditacion:'bg-amber-100 text-amber-800'};
+// [BUSCADOR] normaliza sin acentos/minúsculas para que "medellin" encuentre "Medellín"
+const _norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+// [BUSCADOR] una asignación coincide si TODAS las palabras del query están en
+// nombre / documento / rol / etapa / estado / jornada (label o fecha)
+function _asgMatchesSearch(a,q){
+    if(!q||!q.trim())return true;
+    const j=currentEventJornadas.find(x=>x.id===a.jornada_id);
+    const jlbl=j?(((j.label&&j.label.trim())?j.label+' ':'')+(j.fecha?String(j.fecha).slice(0,10):'')):'';
+    const hay=_norm([a.operator_name,a.operator_document_type,a.operator_document_number,a.role_name,STAGE_LABELS[a.stage||'evento'],_SL[a.status]||a.status,jlbl].join(' '));
+    return _norm(q).split(/\s+/).filter(Boolean).every(t=>hay.includes(t));
+}
 
 async function loadAssignments(){
     const token=getToken();const res=await fetch(`/api/events/${EVENT_ID}/assignments`,{headers:{'Authorization':'Bearer '+token}});
@@ -402,16 +414,14 @@ function renderAssignments(){
     if(assignmentsFilter) filtered=filtered.filter(a=>a.status===assignmentsFilter);
     if(assignmentsStageFilter) filtered=filtered.filter(a=>(a.stage||'evento')===assignmentsStageFilter);
     filtered=filtered.filter(_asgInActiveJornada);  // [JORNADAS] apartado activo
-    if(!filtered.length){div.innerHTML='<p class="text-gray-500 text-sm">No hay operadores asignados</p>';return}
-    const totalPages=Math.max(1,Math.ceil(filtered.length/ASSIGNMENTS_PER_PAGE));
-    if(assignmentsPage>=totalPages) assignmentsPage=0;
-    if(assignmentsPage<0) assignmentsPage=0;
-    const start=assignmentsPage*ASSIGNMENTS_PER_PAGE;
-    const pageItems=filtered.slice(start,start+ASSIGNMENTS_PER_PAGE);
-    const endIdx=Math.min(start+ASSIGNMENTS_PER_PAGE,filtered.length);
+    filtered=filtered.filter(a=>_asgMatchesSearch(a,assignmentsSearch));  // [BUSCADOR]
 
-    // Barra de filtro (estado + etapa)
+    // Barra de filtro (búsqueda + estado + etapa)
     const filterBar=`<div class="flex items-center gap-2 mb-3 flex-wrap">
+        <div class="relative flex-1 min-w-[200px] max-w-md">
+            <input id="asgSearchInput" type="text" value="${assignmentsSearch}" oninput="assignmentsSearchChange(this.value)" placeholder="🔍 Buscar por nombre, cédula, rol, etapa o día..." class="w-full text-xs border rounded px-3 py-1.5 bg-white" autocomplete="off">
+            ${assignmentsSearch?`<button type="button" onclick="assignmentsSearchChange('')" class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500" title="Limpiar búsqueda">✕</button>`:''}
+        </div>
         <select onchange="assignmentsFilterChange(this.value)" class="text-xs border rounded px-2 py-1 bg-white">
             <option value="">Todos (${allAssignments.length})</option>
             ${Object.entries(_SL).map(([k,v])=>{const c=allAssignments.filter(a=>a.status===k).length;return c?`<option value="${k}" ${assignmentsFilter===k?'selected':''}>${v} (${c})</option>`:'';}).join('')}
@@ -421,6 +431,18 @@ function renderAssignments(){
             ${STAGES.map(s=>{const c=allAssignments.filter(a=>(a.stage||'evento')===s).length;return c?`<option value="${s}" ${assignmentsStageFilter===s?'selected':''}>${STAGE_LABELS[s]} (${c})</option>`:'';}).join('')}
         </select>
     </div>`;
+
+    if(!filtered.length){
+        if(!allAssignments.length){div.innerHTML='<p class="text-gray-500 text-sm">No hay operadores asignados</p>';return}
+        div.innerHTML=filterBar+`<p class="text-gray-500 text-sm py-2">Sin resultados${assignmentsSearch?` para “${assignmentsSearch}”`:''} con los filtros actuales</p>`;
+        return;
+    }
+    const totalPages=Math.max(1,Math.ceil(filtered.length/ASSIGNMENTS_PER_PAGE));
+    if(assignmentsPage>=totalPages) assignmentsPage=0;
+    if(assignmentsPage<0) assignmentsPage=0;
+    const start=assignmentsPage*ASSIGNMENTS_PER_PAGE;
+    const pageItems=filtered.slice(start,start+ASSIGNMENTS_PER_PAGE);
+    const endIdx=Math.min(start+ASSIGNMENTS_PER_PAGE,filtered.length);
 
     // Controles de paginación
     const pager=totalPages>1?`<div class="flex items-center justify-between mt-3 px-1">
@@ -456,6 +478,14 @@ function assignmentsNextPage(totalPages){ if(assignmentsPage<totalPages-1){assig
 function assignmentsPrevPage(){ if(assignmentsPage>0){assignmentsPage--;renderAssignments();} }
 function assignmentsFilterChange(val){ assignmentsFilter=val; assignmentsPage=0; renderAssignments(); }
 function assignmentsStageFilterChange(val){ assignmentsStageFilter=val; assignmentsPage=0; renderAssignments(); }
+// [BUSCADOR] el render reconstruye el input → restaurar foco y cursor al final
+function assignmentsSearchChange(val){
+    assignmentsSearch=val;
+    assignmentsPage=0;
+    renderAssignments();
+    const inp=document.getElementById('asgSearchInput');
+    if(inp){inp.focus();const l=inp.value.length;try{inp.setSelectionRange(l,l)}catch(e){}}
+}
 
 const STATUS_CONFIRM={published:{msg:'¿Publicar/reabrir este evento?',toast:'Evento publicado',color:'bg-blue-500'},in_progress:{msg:'¿Iniciar este evento?',toast:'Evento en progreso',color:'bg-yellow-500'},completed:{msg:'¿Marcar como completado?',toast:'Evento completado',color:'bg-green-500'},cancelled:{msg:'¿Cancelar este evento?',toast:'Evento cancelado',color:'bg-red-500'}};
 async function changeEventStatus(ns){const cfg=STATUS_CONFIRM[ns];if(cfg&&!confirm(cfg.msg))return;const token=getToken();const res=await fetch(`/api/events/${EVENT_ID}`,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({status:ns})});if(res.ok){showToast(cfg?.toast||'Actualizado',cfg?.color||'bg-green-500');loadEvent()}else showToast('Error','bg-red-500')}
