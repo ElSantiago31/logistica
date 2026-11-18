@@ -71,6 +71,12 @@ async def dir_env(db: AsyncSession, client: AsyncClient):
                              is_approved=False)
     db.add(Operator(user_id=u_ghost.id, is_banned=False, event_only=True))
 
+    # PENDIENTE de aprobación: recién registrado (is_active=True pero
+    # is_approved=False) — NO debe aparecer en la pestaña Activos
+    u_pending = await _mk_user(db, "80006", email="pendiente@dir.test",
+                               is_approved=False)
+    db.add(Operator(user_id=u_pending.id, is_banned=False))
+
     await db.commit()
 
     return {
@@ -79,6 +85,7 @@ async def dir_env(db: AsyncSession, client: AsyncClient):
             "banned": str(u_banned.id),
             "blocked": str(u_blocked.id),
             "ghost": str(u_ghost.id),
+            "pending": str(u_pending.id),
         },
         "admin_token": await _login(client, "80001"),
     }
@@ -154,3 +161,48 @@ class TestSerialization:
                     if it["id"] == dir_env["ids"]["banned"])
         assert item["is_banned"] is True
         assert item["is_active"] is True
+
+
+class TestPendingApprovalHidden:
+    """[APROBACION] Un registrado pendiente (is_approved=False) NO es activo.
+
+    La pestaña Activos y los selectores/buscadores de eventos solo listan
+    aprobados; el pendiente vive en /api/operators/pending hasta que un
+    admin lo apruebe (→ Activos) o rechace (→ Inactivos)."""
+
+    async def test_pending_not_in_active_nor_inactive(self, client, dir_env):
+        active_ids, _ = await _list_ids(client, dir_env, True)
+        inactive_ids, _ = await _list_ids(client, dir_env, False)
+        pid = dir_env["ids"]["pending"]
+        assert pid not in active_ids, (
+            "Un operador sin aprobar no debe salir en la pestaña Activos"
+        )
+        assert pid not in inactive_ids, (
+            "El pendiente tampoco es 'Inactivo': está en su propia pestaña"
+        )
+
+    async def test_pending_visible_with_explicit_filter(self, client, dir_env):
+        """El filtro explícito is_approved=false sigue funcionando (tests/ops)."""
+        r = await client.get(
+            "/api/operators/?is_active=true&is_approved=false&limit=1000",
+            headers=_hdrs(dir_env),
+        )
+        assert r.status_code == 200, r.text
+        ids = {it["id"] for it in r.json()["items"]}
+        assert dir_env["ids"]["pending"] in ids
+
+    async def test_pending_in_pending_endpoint(self, client, dir_env):
+        """El pendiente es visible para el admin en su pestaña dedicada."""
+        r = await client.get("/api/operators/pending", headers=_hdrs(dir_env))
+        assert r.status_code == 200, r.text
+        ids = {it["user_id"] for it in r.json()["items"]}
+        assert dir_env["ids"]["pending"] in ids
+
+    async def test_pending_not_coordinator_candidate(self, client, dir_env):
+        """El selector de cupos de coordinador tampoco lista pendientes."""
+        r = await client.get("/api/operators/coordinators",
+                             headers=_hdrs(dir_env))
+        assert r.status_code == 200, r.text
+        ids = {it["user_id"] for it in r.json()["items"]}
+        assert dir_env["ids"]["pending"] not in ids
+        assert dir_env["ids"]["active"] in ids

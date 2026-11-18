@@ -116,6 +116,9 @@
             const skip = currentPage * pageSize;
             const isActive = currentTab === 'active';
             let url = '/api/operators/?skip='+skip+'&limit='+pageSize+'&is_active='+isActive;
+            // [APROBACION] la pestaña Activos solo lista aprobados (los
+            // pendientes viven en su propia pestaña; rechazados → Inactivos)
+            if(isActive) url += '&is_approved=true';
             if (search) url += '&search=' + encodeURIComponent(search);
 
             try {

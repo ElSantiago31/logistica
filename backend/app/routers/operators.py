@@ -479,6 +479,10 @@ async def list_coordinators(
         .outerjoin(Role, User.role_id == Role.id)
         .where(
             User.is_active == True,
+            # [APROBACION] solo operadores aprobados pueden ser coordinadores:
+            # un registrado pendiente de revisión no debe aparecer en el
+            # selector de cupos.
+            User.is_approved == True,
             or_(
                 User.user_type == "operator",
                 Role.hierarchy_level.in_([1, 2]),

@@ -86,7 +86,15 @@ async def get_operators(
     ).correlate(User).exists()
 
     if is_active:
+        # [APROBACION] Un operador recién registrado (is_approved=False) NO es
+        # "activo" para el directorio ni para los buscadores/selectores de
+        # eventos: la pestaña Activos solo lista APROBADOS. Sigue visible en
+        # "Pendientes" (/api/operators/pending) y, si lo rechazan, en
+        # Inactivos (is_active=False). El filtro explícito is_approved=...
+        # se respeta tal cual (aprobaciones/tests lo usan).
         state_filter = and_(User.is_active == True, ~banned_exists)
+        if is_approved is None:
+            state_filter = and_(state_filter, User.is_approved == True)
     else:
         state_filter = and_(
             or_(User.is_active == False, banned_exists),

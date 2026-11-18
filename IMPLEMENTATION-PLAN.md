@@ -325,3 +325,19 @@ la seccion de agregar personal y se agrega solo a esa fecha":
 - Tests: test_put_sin_cambios_no_audita_jornadas + test_put_jornadas_vacias_
   conserva_unica. Suite 27/27 (+ checkin_stage 8/8).
 
+### ITERACION 5: registrado pendiente aparecia en Activos
+"Cuando un operador se registra aparece de una vez en el listado de activos,
+aun sin estar aprobado":
+- Raiz: la pestana Activos llamaba GET /api/operators/?is_active=true sin
+  is_approved, y get_operators solo filtraba is_active + veto → un recien
+  registrado (is_approved=False, is_active=True) caia en Activos.
+- Fix en get_operators (service): rama is_active=True exige tambien
+  is_approved=True cuando no viene filtro explicito → arregla pestana
+  Activos, buscador de asignacion y cualquier consumidor del listado.
+- list_coordinators (selector de cupos) tambien filtra is_approved.
+- operators.html pide &is_approved=true explicito en Activos (defensa).
+- No afecta: importador (crea aprobados), ghosts quick-add (is_active=False),
+  pendientes (/api/operators/pending), rechazados (→ Inactivos).
+- Tests: TestPendingApprovalHidden (4 casos). Suites: directory+approvals
+  18/18; operators+quick_add+overinvite 20/20.
+
