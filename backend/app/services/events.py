@@ -425,6 +425,15 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
         )
         old_jornadas = old_jor_r.scalars().all()
 
+        # [JORNADAS] Payload vacío = evento de 1 día (el editor oculta su
+        # única jornada): igual que en create, se asume 1 jornada = start_date.
+        # Evita borrar la jornada backfill al guardar un evento de 1 día.
+        if not jornadas_data:
+            sd = event.start_date
+            if sd.tzinfo is None:
+                sd = sd.replace(tzinfo=COLOMBIA_TZ)
+            jornadas_data = [{"fecha": sd, "label": None, "orden": 1}]
+
         # Normalizar payload a dicts con fecha.date()
         norm: dict = {}
         for idx, j in enumerate(jornadas_data):
@@ -452,6 +461,14 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
                     f"La jornada del {j.fecha.date()} tiene asignaciones y no puede eliminarse",
                 )
 
+        # [JORNADAS] Firmas comparables por FECHA (YYYY-MM-DD) en orden, ANTES
+        # de mutar (norm se consume en el loop de reuso). Comparar la fecha y
+        # no la representación del datetime evita falsos positivos cuando el
+        # payload trae el mismo día en otra zona horaria (13:00+00:00 ==
+        # 08:00-05:00).
+        old_dates = [j.fecha.date().isoformat() for j in old_jornadas]
+        new_dates = [fd.isoformat() for fd in norm]
+
         # Reusar fila existente si la fecha se mantiene (conserva id);
         # borrar las que ya no están; crear las nuevas.
         for j in old_jornadas:
@@ -468,10 +485,10 @@ async def update_event(db: AsyncSession, event_id: uuid.UUID, data: EventUpdate,
                 event_id=event_id, fecha=jd["fecha"], label=jd["label"], orden=jd["orden"],
             ))
         await db.flush()
-        changed_fields["jornadas"] = {
-            "antes": [str(j.fecha) for j in old_jornadas],
-            "despues": [str(j.get('fecha')) for j in jornadas_data],
-        }
+        # Registrar SOLO si las fechas cambiaron; el historial muestra fechas
+        # legibles (YYYY-MM-DD) en vez de datetimes con zonas horarias.
+        if old_dates != new_dates:
+            changed_fields["jornadas"] = {"antes": old_dates, "despues": new_dates}
 
     # Update staff needs if provided
     if staff_needs_data is not None:

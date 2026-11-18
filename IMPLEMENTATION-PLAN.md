@@ -311,3 +311,17 @@ la seccion de agregar personal y se agrega solo a esa fecha":
   ES el apartado); contenedores .need-jgroup sin cabecera siguen ordenando las
   filas por dia para el collect (jornada_fecha por fila).
 
+### ITERACION 4: audit de jornadas sin falsos positivos
+"Guardar la edicion sin cambiar nada y aparece 'jornadas: 13:00+00:00 →
+08:00-05:00' en el historial":
+- update_event: changed_fields['jornadas'] se registraba SIEMPRE y comparaba
+  str(datetime) BD (UTC) vs payload (tz Colombia) = mismo instante, distinta
+  representacion. Ahora se compara la LISTA DE FECHAS (YYYY-MM-DD, en orden)
+  antes de mutar y solo se audita si difiere; el historial muestra fechas
+  legibles sin zonas horarias.
+- Extra: PUT con jornadas:[] (evento de 1 dia: el editor oculta su unica
+  jornada) ya NO borra la jornada backfill → se asume 1 = start_date (misma
+  semantica que create).
+- Tests: test_put_sin_cambios_no_audita_jornadas + test_put_jornadas_vacias_
+  conserva_unica. Suite 27/27 (+ checkin_stage 8/8).
+

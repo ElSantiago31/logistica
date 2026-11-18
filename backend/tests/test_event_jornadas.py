@@ -925,3 +925,90 @@ async def test_update_need_por_fecha_y_jornada_eliminada(client, jor_env, db):
 
 
 
+# ============================================================
+# [JORNADAS] Auditoría: guardar sin cambios no debe ensuciar el historial
+# ============================================================
+@pytest.mark.asyncio
+async def test_put_sin_cambios_no_audita_jornadas(client, jor_env, db):
+    """[JORNADAS] PUT reenviando las mismas jornadas (la UI manda
+    'T08:00:00-05:00', la BD guarda '13:00:00+00:00') NO genera entrada
+    'jornadas' en el historial: es el mismo día, solo cambia la zona
+    horaria de la representación (antes: falso positivo). Un cambio real
+    sí queda auditado, con fechas legibles YYYY-MM-DD."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    ev_id = jor_env["event_id"]
+
+    r = await client.get(f"/api/events/{ev_id}", headers=hdr)
+    assert r.status_code == 200, r.text
+    ev = r.json()
+    # mismas fechas, con la representación exacta que envía el formulario
+    jornadas_ui = [
+        {"fecha": j["fecha"][:10] + "T08:00:00-05:00", "label": j["label"], "orden": j["orden"]}
+        for j in ev["jornadas"]
+    ]
+    base = {
+        "name": ev["name"],
+        "location": ev["location"],
+        "start_date": ev["start_date"],
+        "end_date": ev["end_date"],
+        "staff_needs": [],
+        "coordinator_quotas": [],
+        "jornadas": jornadas_ui,
+    }
+    r2 = await client.put(f"/api/events/{ev_id}", headers=hdr, json=base)
+    assert r2.status_code == 200, r2.text
+
+    logs = (await client.get(f"/api/events/{ev_id}/audit-logs", headers=hdr)).json()
+    assert not any(
+        "jornadas" in (l.get("changes") or {}) for l in logs
+    ), f"No debió auditarse 'jornadas': {logs}"
+
+    # Cambio real (quitar el último día, sin asignaciones → permitido)
+    r3 = await client.put(
+        f"/api/events/{ev_id}", headers=hdr, json={**base, "jornadas": jornadas_ui[:2]}
+    )
+    assert r3.status_code == 200, r3.text
+    logs2 = (await client.get(f"/api/events/{ev_id}/audit-logs", headers=hdr)).json()
+    entries = [l["changes"]["jornadas"] for l in logs2 if "jornadas" in (l.get("changes") or {})]
+    assert entries, f"El cambio real de jornadas debió auditarse: {logs2}"
+    ch = entries[0]
+    assert ch["antes"] == [j["fecha"][:10] for j in ev["jornadas"]]
+    assert ch["despues"] == [j["fecha"][:10] for j in jornadas_ui[:2]]
+
+
+@pytest.mark.asyncio
+async def test_put_jornadas_vacias_conserva_unica(client, db):
+    """[JORNADAS] Evento de 1 día: el editor oculta su única jornada y el PUT
+    manda ``jornadas: []`` → NO se borra la jornada (1 = start_date, igual
+    que en create) y no queda auditoría de jornadas."""
+    await _mk_admin(db, "94101")
+    await db.commit()
+    token = await _login(client, "94101")
+    hdr = {"Authorization": f"Bearer {token}"}
+    r = await client.post("/api/events/", headers=hdr, json={
+        "name": "Evento Un Dia Audit",
+        "location": "Plaza Menor",
+        "start_date": _co_day_at(2).isoformat(),
+        "end_date": _co_day_at(2, hour=18).isoformat(),
+    })
+    assert r.status_code in (200, 201), r.text
+    ev = r.json()
+    assert len(ev.get("jornadas", [])) == 1, ev.get("jornadas")
+
+    r2 = await client.put(f"/api/events/{ev['id']}", headers=hdr, json={
+        "name": ev["name"],
+        "location": ev["location"],
+        "start_date": ev["start_date"],
+        "end_date": ev["end_date"],
+        "staff_needs": [],
+        "coordinator_quotas": [],
+        "jornadas": [],  # lo que envía el formulario de 1 día
+    })
+    assert r2.status_code == 200, r2.text
+    assert len(r2.json().get("jornadas", [])) == 1, r2.json().get("jornadas")
+    logs = (await client.get(f"/api/events/{ev['id']}/audit-logs", headers=hdr)).json()
+    assert not any(
+        "jornadas" in (l.get("changes") or {}) for l in logs
+    ), f"No debió auditarse 'jornadas': {logs}"
+
+
