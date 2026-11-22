@@ -285,10 +285,14 @@
                 html += '<div class="flex-1 min-w-0">';
                 html += '<div class="text-sm font-semibold text-gray-900">'+(p.full_name||'-')+'</div>';
                 html += '<div class="text-xs text-gray-500">'+(p.document_type||'')+' '+(p.document_number||'-')+' · '+(p.email||'-')+' · '+(p.phone||'-')+'</div>';
+                // [REVISIÓN COMPLETA] resumen rápido del perfil del registro
+                const summary=[p.city,p.eps_name&&('EPS: '+p.eps_name),p.education_level&&('Edu: '+p.education_level),p.referrer_name&&('Ref: '+p.referrer_name)].filter(Boolean).join(' · ');
+                if(summary) html += '<div class="text-xs text-gray-600 mt-0.5">'+summary+'</div>';
                 html += docsHtml;
                 html += '<div class="text-xs text-gray-400 mt-1">Solicitado: '+created+'</div>';
                 html += '</div>';
                 html += '<div class="flex flex-col sm:flex-row gap-2 flex-shrink-0">';
+                html += '<button onclick="showPendingDetail(\''+p.user_id+'\')" class="bg-gray-800 hover:bg-gray-900 text-white px-3 py-1.5 rounded text-xs font-medium transition">🔍 Detalle</button>';
                 html += '<button onclick="approveOperator(\''+p.user_id+'\')" class="bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">✅ Aprobar</button>';
                 html += '<button onclick="rejectOperator(\''+p.user_id+'\')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded text-xs font-medium transition">❌ Rechazar</button>';
                 html += '</div>';
@@ -319,7 +323,7 @@
             try {
                 const r = await fetch('/api/operators/'+userId+'/approve', { method: 'POST', headers: getAuthHeaders() });
                 if (r.status===401||r.status===403) { localStorage.clear(); window.location.href='/admin/login'; return; }
-                if (r.ok) { showToast('Operador aprobado', 'success'); loadPendingOperators(); }
+                if (r.ok) { closePendingDetail(); showToast('Operador aprobado', 'success'); loadPendingOperators(); }
                 else { const e = await r.json(); showToast(e.detail||'Error', 'error'); }
             } catch(e) { showToast('Error de conexión', 'error'); }
         }
@@ -334,13 +338,122 @@
                     body: JSON.stringify({ reason })
                 });
                 if (r.status===401||r.status===403) { localStorage.clear(); window.location.href='/admin/login'; return; }
-                if (r.ok) { showToast('Operador rechazado', 'success'); loadPendingOperators(); }
+                if (r.ok) { closePendingDetail(); showToast('Operador rechazado', 'success'); loadPendingOperators(); }
                 else { const e = await r.json(); showToast(e.detail||'Error', 'error'); }
             } catch(e) { showToast('Error de conexión', 'error'); }
+        }
+
+        // ===== [REVISIÓN COMPLETA] Modal de detalle de una solicitud pendiente =====
+        const _EDU_LBL = {primaria:'Primaria',secundaria:'Secundaria',tecnico:'Técnico',tecnologo:'Tecnólogo',universitario:'Universitario',postgrado:'Postgrado'};
+        const _EVSZ_LBL = {'100':'~100 personas','500':'~500 personas','1000':'~1000 personas','2000+':'2000+ personas'};
+
+        function _pdRow(label, val){
+            const empty = val===null||val===undefined||val===''||(Array.isArray(val)&&!val.length);
+            const v = empty ? '<span class="text-gray-300">—</span>' : String(val);
+            return '<div class="flex gap-3 py-1.5 border-b border-gray-50 text-sm"><span class="w-48 shrink-0 text-gray-500">'+label+'</span><span class="font-medium text-gray-800 break-all min-w-0">'+v+'</span></div>';
+        }
+        function _pdSection(title, rows){
+            return '<div class="mb-4"><h4 class="text-xs font-bold text-primary-700 uppercase tracking-wide mb-1">'+title+'</h4>'+rows+'</div>';
+        }
+        function _pdDocChip(href, label, missing){
+            if(missing) return '<span class="px-2 py-1 rounded-lg bg-gray-100 text-gray-400 text-xs">⬜ '+label+'</span>';
+            return '<a href="'+href+'" target="_blank" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-medium">📎 '+label+'</a>';
+        }
+
+        function closePendingDetail(){
+            const m = document.getElementById('pendingDetailModal');
+            if (m) m.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+        // Cerrar con Escape o clic en el fondo oscuro
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closePendingDetail(); });
+
+        function showPendingDetail(userId){
+            const p = pendingAllItems.find(x => x.user_id === userId);
+            if (!p) return;
+            let edad = '';
+            if (p.birth_date) {
+                const b = new Date(p.birth_date + 'T00:00:00');
+                if (!isNaN(b)) {
+                    const d = new Date();
+                    let a = d.getFullYear() - b.getFullYear();
+                    const m = d.getMonth() - b.getMonth();
+                    if (m < 0 || (m === 0 && d.getDate() < b.getDate())) a--;
+                    edad = ' (' + a + ' años)';
+                }
+            }
+            const created = p.created_at ? new Date(p.created_at.replace(' ', 'T')).toLocaleString('es-CO') : null;
+            const protocolo = p.has_protocol_experience === null || p.has_protocol_experience === undefined ? null : (p.has_protocol_experience ? 'Sí' : 'No');
+            const roles = (p.experience_role_names || []).join(', ');
+            const evsz = p.event_size_experience ? (_EVSZ_LBL[p.event_size_experience] || p.event_size_experience) : null;
+            const edu = p.education_level ? (_EDU_LBL[p.education_level] || p.education_level) : null;
+            const rutChip = p.rut_path
+                ? _pdDocChip(p.rut_path, 'RUT (PDF)', false)
+                : (p.rut_days_remaining !== null && p.rut_days_remaining !== undefined
+                    ? '<span class="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-xs font-medium">⏳ RUT pendiente · '+p.rut_days_remaining+' días de plazo</span>'
+                    : '<span class="px-2 py-1 rounded-lg bg-gray-100 text-gray-400 text-xs">⬜ RUT no cargado</span>');
+
+            document.getElementById('pendingDetailBody').innerHTML =
+                _pdSection('👤 Datos personales',
+                    _pdRow('Nombre completo', p.full_name) +
+                    _pdRow('Documento', (p.document_type||'') + ' ' + (p.document_number||'')) +
+                    _pdRow('Fecha de nacimiento', p.birth_date ? (p.birth_date + edad) : null) +
+                    _pdRow('Género', p.gender) +
+                    _pdRow('RH (grupo sanguíneo)', p.blood_type)) +
+                _pdSection('📍 Ubicación',
+                    _pdRow('Ciudad', p.city) +
+                    _pdRow('Localidad / Barrio', p.locality) +
+                    _pdRow('Dirección', p.address)) +
+                _pdSection('📞 Contacto',
+                    _pdRow('Teléfono', p.phone) +
+                    _pdRow('WhatsApp', p.whatsapp) +
+                    _pdRow('Email', p.email) +
+                    _pdRow('Contacto de emergencia', p.emergency_contact_name) +
+                    _pdRow('Tel. de emergencia', p.emergency_contact_phone)) +
+                _pdSection('🏥 Seguridad social',
+                    _pdRow('EPS', p.eps_name) +
+                    _pdRow('Fondo de pensión', p.pension_fund_name)) +
+                _pdSection('🎓 Perfil profesional',
+                    _pdRow('Nivel educativo', edu) +
+                    _pdRow('Roles con experiencia', roles) +
+                    _pdRow('Experiencia en protocolo', protocolo) +
+                    _pdRow('Tamaño de eventos', evsz)) +
+                _pdSection('👕 Tallas',
+                    _pdRow('Camisa', p.shirt_size) +
+                    _pdRow('Chaqueta', p.jacket_size)) +
+                _pdSection('🤝 Referido',
+                    _pdRow('Código usado', p.referral_code) +
+                    _pdRow('Referido por', p.referrer_name)) +
+                _pdSection('📄 Documentos adjuntos',
+                    '<div class="flex flex-wrap gap-2 py-2">' +
+                    _pdDocChip(p.photo_path || p.photo_thumbnail_path, 'Foto', !(p.photo_path || p.photo_thumbnail_path)) +
+                    rutChip +
+                    _pdDocChip(p.id_document_front_path, 'Cédula (frente)', !p.id_document_front_path) +
+                    _pdDocChip(p.id_document_back_path, 'Cédula (dorso)', !p.id_document_back_path) +
+                    '</div>') +
+                _pdSection('📅 Solicitud', _pdRow('Solicitado', created)) +
+                '<div class="flex flex-col sm:flex-row gap-2 pt-2 pb-1 sticky bottom-0 bg-white py-3 border-t">' +
+                '<button onclick="approveOperator(\''+p.user_id+'\')" class="flex-1 bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition">✅ Aprobar</button>' +
+                '<button onclick="rejectOperator(\''+p.user_id+'\')" class="flex-1 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition">❌ Rechazar</button>' +
+                '</div>';
+
+            document.getElementById('pendingDetailModal').classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
         }
 
         loadOperators();
         loadPendingCount();
     </script>
+
+    <!-- [APROBACIÓN] Modal: detalle completo de una solicitud pendiente (ITERACIÓN 6) -->
+    <div id="pendingDetailModal" class="hidden fixed inset-0 z-50 bg-black/50 overflow-y-auto" onclick="if(event.target===this)closePendingDetail()">
+        <div class="relative bg-white rounded-xl shadow-2xl max-w-3xl mx-auto my-8">
+            <div class="flex justify-between items-center sticky top-0 bg-white border-b border-gray-100 rounded-t-xl px-6 py-4 z-10">
+                <h3 class="text-lg font-semibold text-gray-800">🧾 Solicitud de registro</h3>
+                <button onclick="closePendingDetail()" class="text-gray-400 hover:text-gray-700 text-2xl leading-none" aria-label="Cerrar">✕</button>
+            </div>
+            <div id="pendingDetailBody" class="px-6 py-4"></div>
+        </div>
+    </div>
 </body>
 </html>

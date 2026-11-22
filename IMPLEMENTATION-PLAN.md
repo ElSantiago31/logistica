@@ -341,3 +341,22 @@ aun sin estar aprobado":
 - Tests: TestPendingApprovalHidden (4 casos). Suites: directory+approvals
   18/18; operators+quick_add+overinvite 20/20.
 
+### ITERACION 6: perfil completo del pendiente al aprobar
+"El admin solo ve nombre y documentos del pendiente; no puede revisar el
+resto del formulario de registro antes de aprobar":
+- Backend GET /api/operators/pending: join Operator+User (+selectinload
+  EPS/pension) devuelve TODOS los campos del registro —nacimiento (edad
+  calculada en frontend), género, RH, dirección/ciudad/localidad,
+  WhatsApp, contacto de emergencia, eps_name/pension_fund_name,
+  education_level, experience_role_names (IDs→nombres vía Role),
+  has_protocol_experience, event_size_experience, tallas, rutas de
+  documentos y referido (Referral join → referral_code + referrer_name).
+- Frontend operators.html (pestana Pendientes): boton "🔍 Detalle" por
+  tarjeta + linea resumen (ciudad · EPS · educación · referido); modal
+  agrupado por secciones (datos personales, ubicación, contacto,
+  seguridad social, perfil profesional, tallas, referido, documentos con
+  chips descargables y estado del plazo del RUT, solicitud) con botones
+  Aprobar/Rechazar; cierra con Escape/clic en fondo/al actuar.
+- Tests: test_pending_returns_full_registration_profile (perfil+referido).
+  Suites: approvals 7/7 + directory 12/12 = 19/19.
+

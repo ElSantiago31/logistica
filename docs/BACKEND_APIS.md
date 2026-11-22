@@ -186,7 +186,7 @@ UI: login redirige a `/admin/operators` · nav muestra solo Eventos y Operadores
 
 | Método | Ruta | Permiso | Descripción |
 |---|---|---|---|
-| `GET` | `/api/operators/pending` | SuperAdmin/Admin | Listar operadores pendientes de aprobación |
+| `GET` | `/api/operators/pending` | SuperAdmin/Admin | Listar pendientes con el **perfil completo de registro**: datos personales (nacimiento, género, RH), ubicación (dirección/ciudad/localidad), contacto + emergencia, EPS/pensión, educación/roles/experiencia/tallas, referido (`referral_code`, `referrer_name`) y rutas de documentos |
 | `POST` | `/api/operators/{id}/approve` | SuperAdmin/Admin | Aprobar operador pendiente (`is_approved=True`) |
 | `POST` | `/api/operators/{id}/reject` | SuperAdmin/Admin | Rechazar operador pendiente (desactiva cuenta + limpia archivos; body opcional `{"reason": "..."}`) |
 

@@ -275,12 +275,22 @@ async def list_pending_approvals(
 ):
     """Lista operadores pendientes de aprobación (is_approved=False).
 
-    Devuelve datos básicos + rutas de foto (thumbnail) y RUT para que el
-    superadmin o admin pueda revisar la solicitud antes de aprobar/rechazar.
+    Devuelve el perfil COMPLETO del registro —datos personales, ubicación,
+    contacto, contacto de emergencia, seguridad social (EPS/pensión),
+    perfil profesional (educación, roles con experiencia, protocolo),
+    tallas, referido y rutas de documentos— para que el admin pueda
+    revisar TODA la solicitud antes de aprobar/rechazar.
     """
+    from sqlalchemy.orm import selectinload
+    from app.models.referrals import Referral
+
     result = await db.execute(
         select(Operator, User)
         .join(User, Operator.user_id == User.id)
+        .options(
+            selectinload(Operator.eps),
+            selectinload(Operator.pension_fund),
+        )
         .where(
             User.is_approved == False,
             User.is_active == True,
@@ -289,26 +299,76 @@ async def list_pending_approvals(
         .order_by(User.created_at.desc())
     )
     rows = result.all()
-    return {
-        "items": [
-            {
-                "user_id": str(u.id),
-                "operator_id": str(op.id),
-                "full_name": f"{u.first_name} {u.last_name}",
-                "email": u.email,
-                "document_type": u.document_type,
-                "document_number": u.document_number,
-                "phone": u.phone,
-                "photo_thumbnail_path": op.photo_thumbnail_path,
-                "rut_path": op.rut_path,
-                "id_document_front_path": op.id_document_front_path,
-                "id_document_back_path": op.id_document_back_path,
-                "created_at": str(u.created_at) if u.created_at else None,
-            }
-            for op, u in rows
-        ],
-        "total": len(rows),
-    }
+
+    # experience_roles guarda IDs → traducir a nombres legibles
+    role_rows = await db.execute(select(Role))
+    roles_by_id = {str(r.id): r.name for r in role_rows.scalars().all()}
+
+    def _role_names(raw_ids):
+        try:
+            ids = json.loads(raw_ids) if raw_ids else []
+        except (ValueError, TypeError):
+            ids = []
+        return [roles_by_id[i] for i in ids if i in roles_by_id]
+
+    # Referidos: {operator_id referido → (código usado, nombre del referente)}
+    ref_map: dict = {}
+    if rows:
+        ref_rows = await db.execute(
+            select(
+                Referral.referred_operator_id,
+                Referral.code_used,
+                User.first_name,
+                User.last_name,
+            )
+            .join(Operator, Referral.referrer_operator_id == Operator.id)
+            .join(User, Operator.user_id == User.id)
+            .where(Referral.referred_operator_id.in_([op.id for op, _ in rows]))
+        )
+        for ref_op_id, code, fn, ln in ref_rows.all():
+            ref_map[str(ref_op_id)] = {"code": code, "referrer_name": f"{fn} {ln}".strip()}
+
+    items = []
+    for op, u in rows:
+        ref = ref_map.get(str(op.id))
+        items.append({
+            "user_id": str(u.id),
+            "operator_id": str(op.id),
+            "full_name": f"{u.first_name} {u.last_name}",
+            "email": u.email,
+            "document_type": u.document_type,
+            "document_number": u.document_number,
+            "phone": u.phone,
+            # Documentos (revisión visual)
+            "photo_path": op.photo_path,
+            "photo_thumbnail_path": op.photo_thumbnail_path,
+            "rut_path": op.rut_path,
+            "rut_days_remaining": op.rut_days_remaining,
+            "id_document_front_path": op.id_document_front_path,
+            "id_document_back_path": op.id_document_back_path,
+            # [REVISIÓN COMPLETA] perfil del registro
+            "birth_date": str(op.birth_date) if op.birth_date else None,
+            "gender": op.gender,
+            "blood_type": op.blood_type,
+            "address": op.address,
+            "city": op.city,
+            "locality": op.locality,
+            "whatsapp": op.whatsapp,
+            "education_level": op.education_level,
+            "shirt_size": op.shirt_size,
+            "jacket_size": op.jacket_size,
+            "has_protocol_experience": op.has_protocol_experience,
+            "event_size_experience": op.event_size_experience,
+            "emergency_contact_name": op.emergency_contact_name,
+            "emergency_contact_phone": op.emergency_contact_phone,
+            "eps_name": op.eps.name if op.eps else None,
+            "pension_fund_name": op.pension_fund.name if op.pension_fund else None,
+            "experience_role_names": _role_names(op.experience_roles),
+            "referral_code": ref["code"] if ref else None,
+            "referrer_name": ref["referrer_name"] if ref else None,
+            "created_at": str(u.created_at) if u.created_at else None,
+        })
+    return {"items": items, "total": len(items)}
 
 
 @router.post("/{user_id}/approve")

@@ -5,6 +5,7 @@ Cubre el cambio de `require_superadmin` -> `require_superadmin_or_admin`
 en GET /api/operators/pending, POST /{id}/approve y POST /{id}/reject.
 """
 import uuid
+from datetime import date, datetime, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.database import get_test_engine
 from app.models.operators import Operator
+from app.models.referrals import Referral
 from app.models.users import User
 from app.services.auth import create_access_token, hash_password
 
@@ -75,6 +77,7 @@ async def approvals_env(db: AsyncSession, client: AsyncClient):
         "superadmin": superadmin,
         "admin": admin,
         "checkin": checkin,
+        "operator_ok": operator_ok,
         "pending1": pend1,
         "pending2": pend2,
         # Tokens JWT directos: 4 logins x 6 tests excedian el rate limit
@@ -216,3 +219,86 @@ async def test_reject_by_admin_deactivates_user(client, approvals_env):
     )
     docs = {i["document_number"] for i in resp2.json()["items"]}
     assert "91006" not in docs
+
+
+@pytest.mark.asyncio
+async def test_pending_returns_full_registration_profile(db, client, approvals_env):
+    """/pending devuelve TODO el perfil de registro del pendiente + referido.
+
+    Regresion de la ITERACION 6: antes solo llegaban nombre/documentos; el
+    admin debe poder revisar nacimiento, ubicacion, contacto/emergencia,
+    seguridad social, educacion/experiencia/tallas y referido antes de
+    aprobar.
+    """
+    pend1 = approvals_env["pending1"]
+
+    # Perfil completo de registro sobre el Operator del pendiente
+    result = await db.execute(select(Operator).where(Operator.user_id == pend1.id))
+    op = result.scalar_one()
+    op.birth_date = date(1995, 7, 14)
+    op.gender = "Femenino"
+    op.blood_type = "O+"
+    op.address = "Calle 123 #45-67"
+    op.locality = "Chapinero"
+    op.whatsapp = "+573001112233"
+    op.education_level = "universitario"
+    op.shirt_size = "M"
+    op.jacket_size = "L"
+    op.has_protocol_experience = True
+    op.event_size_experience = "1000"
+    op.emergency_contact_name = "Maria Contacto"
+    op.emergency_contact_phone = "+573004445566"
+    op.experience_roles = "[]"  # sin roles conocidos -> lista vacia
+
+    # Referido: el operador aprobado refirio al pendiente con su codigo
+    referrer_op = Operator(user_id=approvals_env["operator_ok"].id, city="Bogota")
+    db.add(referrer_op)
+    await db.flush()
+    db.add(
+        Referral(
+            referrer_operator_id=referrer_op.id,
+            referred_operator_id=op.id,
+            code_used="AC-TEST-8F3K",
+            registered_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.commit()
+
+    resp = await client.get(
+        "/api/operators/pending",
+        headers={"Authorization": f"Bearer {approvals_env['tokens']['admin']}"},
+    )
+    assert resp.status_code == 200, resp.text
+    item = next(
+        i for i in resp.json()["items"] if i["document_number"] == "91005"
+    )
+
+    # Datos personales / ubicacion
+    assert item["birth_date"] == "1995-07-14"
+    assert item["gender"] == "Femenino"
+    assert item["blood_type"] == "O+"
+    assert item["address"] == "Calle 123 #45-67"
+    assert item["city"] == "Bogota"
+    assert item["locality"] == "Chapinero"
+    # Contacto y emergencia
+    assert item["whatsapp"] == "+573001112233"
+    assert item["phone"] == pend1.phone
+    assert item["emergency_contact_name"] == "Maria Contacto"
+    assert item["emergency_contact_phone"] == "+573004445566"
+    # Perfil profesional y tallas
+    assert item["education_level"] == "universitario"
+    assert item["shirt_size"] == "M"
+    assert item["jacket_size"] == "L"
+    assert item["has_protocol_experience"] is True
+    assert item["event_size_experience"] == "1000"
+    assert item["experience_role_names"] == []
+    # Seguridad social y documentos (llaves siempre presentes, valores nullables)
+    assert "eps_name" in item and "pension_fund_name" in item
+    assert "photo_path" in item and "photo_thumbnail_path" in item
+    assert "rut_path" in item and "rut_days_remaining" in item
+    assert "id_document_front_path" in item and "id_document_back_path" in item
+    # Referido via Referral
+    assert item["referral_code"] == "AC-TEST-8F3K"
+    assert item["referrer_name"] == "Test opok.ap"
+    # Metadatos de la solicitud
+    assert item["created_at"] is not None
