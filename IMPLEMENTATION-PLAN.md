@@ -387,3 +387,24 @@ activo":
   no esta vetado. Criterio identico al directorio.
 - Validacion: node syntax check del template OK (1 bloque).
 
+### HOTFIX: no se podia reactivar un operador tras bloquearlo
+"Despues de bloquear a un operador no puedo reactivarlo":
+- Raiz 1 (backend, la critica): block_operator libera el documento
+  (document_number=None, para impedir re-registro) pero unblock_operator
+  NO lo restauraba → el operador "habilitado" quedaba SIN cedula y el
+  login es por document_number → no podia volver a entrar ni figuraba su
+  documento en directorios/nomimas. Fix: restaurar document_number (y
+  document_type si falta) desde el ultimo BlockedDocument, verificando
+  que ningun otro usuario haya reclamado esa cedula mientras tanto.
+- Raiz 2 (UX): para un operador VETADO no existia accion alguna en el
+  detalle (el un-veto solo vivia en Incidencias y Vetos), y un vetado
+  bloqueado necesitaba dos pasos en paginas distintas. Fix:
+  - OperatorResponse ahora expone operator_id (PK de Operator, no el
+    user id) para poder llamar /api/incidents/bans/reactivate.
+  - operator_detail: boton "✅ Quitar Veto" cuando is_banned
+    (unvetoOp) → rehabilitacion completa desde una sola pagina.
+- Tests nuevos (test_block_unblock.py, 2 casos): block→unblock restaura
+  is_active+email+documento y el login vuelve a funcionar (401 antes,
+  200 despues); cadena veto→detalle(operator_id)→reactivate deja
+  is_banned=False. Regresion: incidents+approvals+directory 24/24.
+

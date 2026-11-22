@@ -484,6 +484,9 @@
                     <button onclick="approveOp()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-sm">✅ Aprobar Operador</button>
                     <button onclick="rejectOp()" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-sm">❌ Rechazar Operador</button>
                 `:''}
+                ${!IS_CONSULTA_ROLE&&isBanned?`
+                    <button onclick="unvetoOp()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-sm">✅ Quitar Veto</button>
+                `:''}
                 ${!IS_CONSULTA_ROLE&&isActive?`
                     <button onclick="openBlockModal()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-medium">🔒 Bloquear</button>
                     <button onclick="deactivateOp()" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium">🗑️ Eliminar</button>
@@ -712,6 +715,23 @@
                 toast(err.detail||'Error','error');
             }
         }catch(e){toast('Error','error')}
+    }
+
+    // [REACTIVACIÓN VETO] Quitar el veto desde el detalle (antes solo era
+    // posible desde Incidencias y Vetos). Usa la PK de Operator que ahora
+    // expone GET /api/operators/{id} (operator_id), NO el user id (opId).
+    async function unvetoOp(){
+        if(!currentOp||!currentOp.operator_id){toast('No se pudo identificar el perfil del operador','error');return}
+        if(!confirm('¿Quitar el veto a este operador?\n\nPodrá volver a iniciar sesión inmediatamente.'))return;
+        try{
+            const r=await fetch('/api/incidents/bans/reactivate?operator_id='+currentOp.operator_id,{
+                method:'POST',
+                headers:{...authH(),'Content-Type':'application/json'},
+                body:JSON.stringify({unban_reason:'Veto retirado desde el detalle del operador'})
+            });
+            if(r.ok){toast('Veto retirado','success');setTimeout(()=>load(),800)}
+            else{const e=await r.json();toast(e.detail||'Error','error')}
+        }catch(e){toast('Error de conexión','error')}
     }
 
     async function deactivateOp(){

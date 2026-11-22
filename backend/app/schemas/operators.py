@@ -60,6 +60,9 @@ class OperatorResponse(BaseModel):
     is_approved: bool
     is_active: bool
     is_banned: bool = False
+    # [REACTIVACIÓN VETO] PK del perfil Operator (NO el user id): lo necesita
+    # el detalle del operador para llamar /api/incidents/bans/reactivate.
+    operator_id: Optional[uuid.UUID] = None
     last_login: Optional[str]
     notes: Optional[str]
 
@@ -118,6 +121,7 @@ class OperatorResponse(BaseModel):
                 'is_approved': data.is_approved,
                 'is_active': data.is_active,
                 'is_banned': getattr(profile, 'is_banned', False) if profile else False,
+                'operator_id': profile.id if profile else None,
                 'last_login': str(data.last_login) if data.last_login else None,
                 'notes': getattr(profile, 'notes', None) if profile else None,
             }

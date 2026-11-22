@@ -513,13 +513,15 @@ async def unblock_operator(db: AsyncSession, user_id: uuid.UUID) -> bool:
         return False
 
     # Remove active blocks for this operator's original documents
-    blocks = await db.execute(
+    blocks_result = await db.execute(
         select(BlockedDocument).where(
             BlockedDocument.operator_user_id == user_id,
             BlockedDocument.is_active == True,
-        )
+        ).order_by(BlockedDocument.created_at.desc())
     )
-    for block in blocks.scalars().all():
+    blocks = blocks_result.scalars().all()
+    latest_block = blocks[0] if blocks else None
+    for block in blocks:
         block.is_active = False
 
     # Reactivate user
@@ -527,6 +529,22 @@ async def unblock_operator(db: AsyncSession, user_id: uuid.UUID) -> bool:
     # Restore email by removing the _blocked_ suffix
     if user.email and "_blocked_" in user.email:
         user.email = user.email.split("_blocked_")[0]
+    # [REACTIVACIÓN COMPLETA] block_operator liberó el documento (None) para
+    # impedir re-registros con esa cédula; sin él el operador NO puede volver
+    # a iniciar sesión (el login es por document_number) ni figura su cédula
+    # en directorios/nóminas. Restaurarlo desde el último bloqueo, siempre que
+    # ningún otro usuario lo haya reclamado mientras tanto.
+    if latest_block and not user.document_number:
+        clash = await db.execute(
+            select(User.id).where(
+                User.document_number == latest_block.document_number,
+                User.id != user.id,
+            )
+        )
+        if clash.scalar_one_or_none() is None:
+            user.document_number = latest_block.document_number
+            if not user.document_type:
+                user.document_type = latest_block.document_type
     await db.commit()
     return True
 
