@@ -468,7 +468,7 @@ function renderOperatorOptions(scope, query) {
         return;
     }
     dd.innerHTML = list.slice(0, 100).map(op =>
-        '<button type="button" onclick="pickOperator(\'' + scope + '\', ' + op.id + ')"' +
+        '<button type="button" onclick="pickOperator(\'' + scope + '\', \'' + String(op.id) + '\')"' +
         ' class="w-full text-left px-3 py-2 text-sm hover:bg-gray-100 border-b border-gray-100 last:border-0">' +
         '<span class="font-semibold text-gray-800">' + esc(op.document_number || 's/d') + '</span>' +
         ' — ' + esc(opFullName(op)) + '</button>'

@@ -360,3 +360,16 @@ resto del formulario de registro antes de aprobar":
 - Tests: test_pending_returns_full_registration_profile (perfil+referido).
   Suites: approvals 7/7 + directory 12/12 = 19/19.
 
+### HOTFIX: picker de operadores roto en Incidencias y Vetos
+"No permite agregar novedades" + consola: `Uncaught SyntaxError: Invalid
+or unexpected token` (JSEventHandlerForContentAttribute) al abrir el
+dropdown:
+- Raiz: incidents.html renderOperatorOptions interpolaba op.id (UUID)
+  SIN comillas en el onclick inline → tokens como `41d4` (digito+letras)
+  son invalidos en JS y rompian la compilacion del handler durante el
+  innerHTML → dropdown muerto, imposible elegir operador.
+- Fix: entrecomillar (mismo patron que referrals.html):
+  `pickOperator(\'' + scope + '\', \'' + String(op.id) + '\')`.
+- Validacion: node reproduce el error con la version vieja y compila OK
+  con la fixeada; 2 bloques script del template sintacticamente OK.
+
