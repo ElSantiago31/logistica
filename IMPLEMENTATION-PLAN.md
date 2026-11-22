@@ -373,3 +373,17 @@ dropdown:
 - Validacion: node reproduce el error con la version vieja y compila OK
   con la fixeada; 2 bloques script del template sintacticamente OK.
 
+### HOTFIX: detalle de operador mostraba "Activo" estando vetado
+"Al vetar un operador y verlo con el boton Ver, aparece en estado
+activo":
+- Raiz: operator_detail.html calculaba el badge solo con is_active +
+  is_approved; el veto NO toca is_active (solo Operator.is_banned=True)
+  → vetado con is_active=True mostraba "✅ Activo". El directorio
+  (operators.html) si usa el estado combinado (is_active && !is_banned).
+- El API ya exponia is_banned (OperatorResponse + flatten), solo faltaba
+  consumirlo en la vista.
+- Fix en render()/renderViewMode(): is_banned tiene prioridad → badge
+  "🚫 Vetado" (bg-red-600) y header de gradiente rojo; pendiente solo si
+  no esta vetado. Criterio identico al directorio.
+- Validacion: node syntax check del template OK (1 bloque).
+

@@ -356,12 +356,18 @@
         currentOp=o;
         const n=(o.first_name||'')+' '+(o.last_name||'');
         const isActive=o.is_active!==false;
-        const isPending = isActive && o.is_approved===false;
-        const statusBadge = isPending
-            ?'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⏳ Pendiente de aprobación</span>'
-            :(isActive
-                ?'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-700">✅ Activo</span>'
-                :'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">🔒 Bloqueado</span>');
+        // [VETO] un vetado conserva is_active=True pero NO está operativo:
+        // el veto (Operator.is_banned) tiene prioridad sobre los demás estados
+        // (mismo criterio del directorio: activo = is_active && !is_banned).
+        const isBanned=!!o.is_banned;
+        const isPending = isActive && !isBanned && o.is_approved===false;
+        const statusBadge = isBanned
+            ?'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-red-600 text-white">🚫 Vetado</span>'
+            :(isPending
+                ?'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⏳ Pendiente de aprobación</span>'
+                :(isActive
+                    ?'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-700">✅ Activo</span>'
+                    :'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">🔒 Bloqueado</span>'));
         const avatarHtml = o.photo_path
             ? '<div onclick="openPhotoViewer(\''+o.photo_path+'\')" class="relative cursor-pointer group">'+
                 '<img src="'+o.photo_path+'" class="w-16 h-16 rounded-full object-cover border-2 border-white/40 group-hover:opacity-80 transition">'+
@@ -379,8 +385,10 @@
     }
 
     function renderViewMode(o,n,avatarHtml,statusBadge,isActive){
-        const isPending = isActive && o.is_approved===false;
-        const gradClass = isPending ? 'from-amber-600 to-amber-500' : (isActive?'from-primary-800 to-primary-600':'from-red-800 to-red-600');
+        // [VETO] header rojo también para vetados (coincide con el badge).
+        const isBanned = !!o.is_banned;
+        const isPending = isActive && !isBanned && o.is_approved===false;
+        const gradClass = isBanned ? 'from-red-800 to-red-600' : (isPending ? 'from-amber-600 to-amber-500' : (isActive?'from-primary-800 to-primary-600':'from-red-800 to-red-600'));
         document.getElementById('detail').innerHTML=`
         <div class="bg-gradient-to-r ${gradClass} text-white p-6">
             <div class="flex items-center justify-between">
