@@ -409,8 +409,11 @@ class TestWebPOptimization:
         resp = await app_static.get_response("pic.jpg", scope)
         # FileResponse resuelve la ruta: verificar que entrego el hermano .webp
         assert str(resp.path).endswith("pic.webp")
+        # [CDN] la negociación depende de Accept → debe declarar Vary: Accept
+        assert resp.headers.get("vary") == "Accept"
 
         # Navegador viejo / crawler social (sin WebP) -> recibe el .jpg original
         scope["headers"] = [(b"accept", b"text/html,*/*")]
         resp = await app_static.get_response("pic.jpg", scope)
         assert str(resp.path).endswith("pic.jpg")
+        assert resp.headers.get("vary") == "Accept"

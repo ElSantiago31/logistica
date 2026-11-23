@@ -31,7 +31,8 @@ class WebPStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
         headers = Headers(scope=scope)
         accept = headers.get("accept", "")
-        if "image/webp" in accept and path.lower().endswith(_RASTER_EXTS):
+        requested_raster = path.lower().endswith(_RASTER_EXTS)
+        if requested_raster and "image/webp" in accept:
             webp_path = path.rsplit(".", 1)[0] + ".webp"
             # Comprobar existencia de forma version-agnostica (lookup_path es
             # async en Starlette <=0.25 y sync en >=0.26; os.path funciona siempre).
@@ -39,4 +40,10 @@ class WebPStaticFiles(StaticFiles):
             full = os.path.realpath(os.path.join(base, webp_path))
             if full.startswith(base + os.sep) and os.path.isfile(full):
                 path = webp_path
-        return await super().get_response(path, scope)
+        response = await super().get_response(path, scope)
+        if requested_raster:
+            # La respuesta depende de la cabecera Accept → los caches intermedios
+            # (CDN/proxy) deben guardar variantes separadas por Accept, nunca
+            # servir un .webp cacheado a un cliente sin soporte (ni al revés).
+            response.headers.setdefault("Vary", "Accept")
+        return response
