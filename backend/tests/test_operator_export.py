@@ -111,3 +111,116 @@ async def test_password_and_permissions(client, exp_env):
     # sin token
     r3 = await client.post("/api/operators/export/basic", json={"password": "x"})
     assert r3.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_superadmin_can_export(client, db, exp_env):
+    """Rol superior al admin (superadmin) también puede exportar."""
+    sa = await _mk(db, "93009", "superadmin")
+    await db.commit()
+    H = {"Authorization": "Bearer " + create_access_token(
+        user_id=sa.id, email=sa.email, user_type=sa.user_type)["token"]}
+    r = await client.post("/api/operators/export/basic", headers=H, json={"password": "secreto123"})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_exports_all_operators_regardless_of_batches(client, db, monkeypatch):
+    """[SIN PAGINACIÓN] Exporta TODOS los operadores aunque haya varios lotes."""
+    from app.services import operator_export as svc
+    monkeypatch.setattr(svc, "BATCH_SIZE", 7)  # forzar paginación interna
+    admin = await _mk(db, "93999", "admin")
+    docs = []
+    for i in range(23):
+        u = await _mk(db, f"94{i:03d}", first=f"Op{i}")
+        db.add(Operator(user_id=u.id, city="Bogota"))
+        docs.append(f"94{i:03d}")
+    await db.commit()
+    H = {"Authorization": "Bearer " + create_access_token(
+        user_id=admin.id, email=admin.email, user_type=admin.user_type)["token"]}
+    r = await client.post("/api/operators/export/basic", headers=H, json={"password": "secreto123"})
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(r.content))
+    ws = wb["Operadores"]
+    h = [c.value for c in ws[2]]
+    col = h.index("Número documento") + 1
+    exported = [ws.cell(row=i, column=col).value for i in range(3, ws.max_row + 1)]
+    assert len(exported) == 23, f"esperados 23, exportados {len(exported)}"
+    assert set(exported) == set(docs), "faltan/sobran operadores entre lotes"
+
+
+@pytest.mark.asyncio
+async def test_document_cells_are_text(client, exp_env):
+    """[FORMATOS] Documento/teléfono como texto: conserva ceros y data_type 's'."""
+    admin, H = exp_env["admin"]
+    r = await client.post("/api/operators/export/basic", headers=H, json={"password": "secreto123"})
+    ws = load_workbook(io.BytesIO(r.content))["Operadores"]
+    h = [c.value for c in ws[2]]
+    doc_col = h.index("Número documento") + 1
+    cell = ws.cell(row=3, column=doc_col)
+    assert cell.data_type == "s", "el documento no se guardó como texto"
+    assert cell.number_format == "@"
+    assert str(cell.value) == exp_env["doc_zero"]  # '0001234' con ceros
+
+
+@pytest.mark.asyncio
+async def test_audit_log_registered_without_password(client, db, exp_env):
+    """[AUDITORÍA] Queda registrado quién/cuándo/qué modalidad, sin la contraseña."""
+    from sqlalchemy import select
+    from app.models.audit import AuditLog
+    admin, H = exp_env["admin"]
+    r = await client.post("/api/operators/export/full", headers=H, json={"password": "secreto123"})
+    assert r.status_code == 200, r.text
+    res = await db.execute(
+        select(AuditLog).where(
+            AuditLog.action == "export_operators_full",
+            AuditLog.user_id == admin.id,
+        ).order_by(AuditLog.created_at.desc())
+    )
+    log = res.scalars().first()
+    assert log is not None, "no se registró la exportación en auditoría"
+    assert "completada" in (log.details or "")
+    assert "secreto123" not in (log.details or ""), "la contraseña NO debe quedar en logs"
+
+
+@pytest.mark.asyncio
+async def test_cancel_check_aborts_generation(db):
+    """[CANCELACIÓN REAL] ExportCancelled entre lotes aborta y no devuelve archivo."""
+    from app.services.operator_export import generate_basic_export, generate_full_export, ExportCancelled
+
+    async def always_cancel():
+        raise ExportCancelled()
+
+    with pytest.raises(ExportCancelled):
+        await generate_basic_export(db, always_cancel)
+    with pytest.raises(ExportCancelled):
+        await generate_full_export(db, always_cancel)
+
+
+@pytest.mark.asyncio
+async def test_operators_page_has_export_buttons(client):
+    """[UI] La página incluye los botones y la lógica que los oculta a consulta."""
+    r = await client.get("/admin/operators")
+    assert r.status_code == 200, r.text
+    assert "exportButtons" in r.text
+    assert "openExportModal('basic')" in r.text and "openExportModal('full')" in r.text
+    assert "cancelExport()" in r.text
+    # ocultación para consulta (IS_CONSULTA_ROLE → display none)
+    assert "eb.style.display = 'none'" in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_secrets_in_export(client, exp_env):
+    """[SEGURIDAD] El Excel no expone hashes, tokens ni rutas internas."""
+    admin, H = exp_env["admin"]
+    r = await client.post("/api/operators/export/full", headers=H, json={"password": "secreto123"})
+    wb = load_workbook(io.BytesIO(r.content))
+    for ws in wb.worksheets:
+        for row in ws.iter_rows(values_only=True):
+            for v in row:
+                if v is None:
+                    continue
+                s = str(v)
+                assert "$2b$" not in s, "hash de contraseña expuesto"
+                assert "/static/" not in s, "ruta interna de archivo expuesta"
+                assert "secreto123" not in s

@@ -39,6 +39,11 @@
                     <button onclick="switchTab('pending')" id="tabPending" class="px-4 py-1.5 rounded-md text-sm font-medium text-gray-600 hover:bg-gray-200 transition">⏳ Pendientes (<span id="pendingTabCount">0</span>)</button>
                 </div>
                 <span id="totalCount" class="text-sm text-gray-500"></span>
+                <!-- [EXPORTACIÓN EXCEL] Solo Administrador o superior (oculto para consulta vía JS) -->
+                <div id="exportButtons" class="flex gap-2">
+                    <button onclick="openExportModal('basic')" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-md text-sm font-medium transition">⬇️ Básica</button>
+                    <button onclick="openExportModal('full')" class="bg-gray-800 hover:bg-gray-900 text-white px-3 py-1.5 rounded-md text-sm font-medium transition">⬇️ Completa</button>
+                </div>
             </div>
         </div>
 
@@ -67,6 +72,9 @@
         if (IS_CONSULTA_ROLE) {
             const tp = document.getElementById('tabPending');
             if (tp) tp.style.display = 'none';
+            // [EXPORTACIÓN EXCEL] consulta no ve los botones de descarga
+            const eb = document.getElementById('exportButtons');
+            if (eb) eb.style.display = 'none';
         }
 
         let currentPage = 0;
@@ -441,6 +449,88 @@
             document.body.style.overflow = 'hidden';
         }
 
+        // ===== [EXPORTACIÓN EXCEL] Modal de contraseña + descarga con cancelación =====
+        let exportKind = 'basic';
+        let exportAbort = null;
+
+        function openExportModal(kind){
+            exportKind = kind;
+            const full = kind === 'full';
+            document.getElementById('exportModalTitle').textContent = full ? 'Descargar información completa' : 'Descargar información básica';
+            document.getElementById('exportModalDesc').textContent = full
+                ? 'Archivo Excel con 7 hojas: perfil completo, participaciones, novedades, vetos, evaluaciones, pagos y referidos. Incluye TODOS los operadores.'
+                : 'Archivo Excel ligero con los datos esenciales de los operadores (consulta rápida).';
+            document.getElementById('exportPassword').value = '';
+            document.getElementById('exportModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('exportPassword').focus(), 50);
+        }
+        function closeExportModal(){ document.getElementById('exportModal').classList.add('hidden'); }
+        // Cerrar con Escape o clic en el fondo
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') closeExportModal();
+        });
+        document.getElementById('exportModal').addEventListener('click', e => {
+            if (e.target.id === 'exportModal') closeExportModal();
+        });
+
+        function showExportProgress(){
+            setExportProgressText('Generando Excel…');
+            document.getElementById('exportProgress').classList.remove('hidden');
+        }
+        function setExportProgressText(t){ document.getElementById('exportProgressText').textContent = t; }
+        function hideExportProgress(){ document.getElementById('exportProgress').classList.add('hidden'); }
+
+        // [CANCELACIÓN REAL] abort() corta la petición; el backend detecta la
+        // desconexión entre lotes y NO genera ni envía el archivo.
+        function cancelExport(){ if (exportAbort) exportAbort.abort(); }
+
+        async function startExport(){
+            const pwd = document.getElementById('exportPassword').value;
+            if (!pwd) { showToast('Ingresa tu contraseña para continuar', 'error'); return; }
+            closeExportModal();
+            showExportProgress();
+            exportAbort = new AbortController();
+            try {
+                const r = await fetch('/api/operators/export/' + exportKind, {
+                    method: 'POST',
+                    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: pwd }),
+                    signal: exportAbort.signal,
+                });
+                if (r.status === 401 || r.status === 403) {
+                    // Contraseña incorrecta o sin permisos: no inicia la descarga
+                    const e = await r.json().catch(() => ({ detail: 'Operación no autorizada' }));
+                    showToast(e.detail || 'Contraseña incorrecta. Exportación cancelada.', 'error');
+                    hideExportProgress();
+                    return;
+                }
+                if (!r.ok) {
+                    showToast('No fue posible generar el archivo. Intenta de nuevo.', 'error');
+                    hideExportProgress();
+                    return;
+                }
+                setExportProgressText('Descargando…');
+                const blob = await r.blob();
+                const cd = r.headers.get('Content-Disposition') || '';
+                const m = cd.match(/filename="?([^";]+)"?/);
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = m ? m[1] : (exportKind === 'full' ? 'operadores_completos.xlsx' : 'operadores_basicos.xlsx');
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+                hideExportProgress();
+                showToast('Archivo Excel descargado ✅', 'success');
+            } catch (e) {
+                if (e.name === 'AbortError') { showToast('Descarga cancelada', 'info'); }
+                else { showToast('Error de conexión', 'error'); }
+                hideExportProgress();
+            } finally {
+                exportAbort = null;
+            }
+        }
+
         loadOperators();
         loadPendingCount();
     </script>
@@ -454,6 +544,40 @@
             </div>
             <div id="pendingDetailBody" class="px-6 py-4"></div>
         </div>
+    </div>
+
+    <!-- [EXPORTACIÓN EXCEL] Modal de confirmación con contraseña -->
+    <div id="exportModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md">
+            <div class="px-6 py-4 border-b border-gray-100">
+                <h3 id="exportModalTitle" class="text-lg font-bold text-gray-800">Descargar información</h3>
+                <p id="exportModalDesc" class="text-sm text-gray-500 mt-1"></p>
+            </div>
+            <div class="px-6 py-4">
+                <label for="exportPassword" class="block text-sm font-semibold text-gray-700 mb-1">Confirma tu contraseña</label>
+                <input type="password" id="exportPassword" autocomplete="current-password" placeholder="Tu contraseña actual"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none"
+                    onkeydown="if(event.key==='Enter')startExport()">
+                <p class="text-xs text-gray-400 mt-2">🔒 Tu identidad se verifica de forma segura; la contraseña nunca se almacena ni se registra.</p>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-100 flex gap-3">
+                <button onclick="closeExportModal()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-lg text-sm font-semibold transition">Cancelar</button>
+                <button onclick="startExport()" class="flex-1 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition">Confirmar descarga</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- [EXPORTACIÓN EXCEL] Indicador de progreso con cancelación real -->
+    <div id="exportProgress" class="hidden fixed bottom-4 right-4 z-50 bg-white border border-gray-200 shadow-xl rounded-xl px-4 py-3 flex items-center gap-3">
+        <svg class="animate-spin h-5 w-5 text-primary-600" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        <div>
+            <div id="exportProgressText" class="text-sm font-semibold text-gray-700">Generando Excel…</div>
+            <div class="text-xs text-gray-400">Puedes seguir usando el módulo</div>
+        </div>
+        <button onclick="cancelExport()" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Cancelar descarga</button>
     </div>
 </body>
 </html>

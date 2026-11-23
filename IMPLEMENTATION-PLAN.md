@@ -572,7 +572,41 @@ Hallazgos clave:
   anti-fórmula, password incorrecta/consulta/sin token). Regresión:
   directory+approvals+block_unblock+export 24/24.
 
-### FASE 4 — Frontend (PENDIENTE): botones + modal + cancelación.
-### FASE 5 — Tests (PENDIENTE): ampliar test_operator_export.py a los
-18 puntos de validación del requerimiento.
+### FASE 4 — Frontend (COMPLETA)
+- operators.html: 2 botones ("⬇️ Básica" azul / "⬇️ Completa" gris) en la
+  card de búsqueda/tabs, ocultos para IS_CONSULTA_ROLE (mismo patrón de
+  la pestaña Pendientes).
+- Modal exportModal: título/descripción según modalidad, input password
+  (Enter confirma, Escape/clic-fondo cierran), botones Cancelar /
+  Confirmar descarga.
+- Chip fijo exportProgress (abajo-derecha): spinner + estados "Generando
+  Excel…"/"Descargando…" (sin %, la arquitectura no lo permite) + botón
+  "Cancelar descarga" → AbortController.abort() (cancelación real: el
+  backend detecta desconexión entre lotes y no genera nada).
+- Descarga vía blob + <a download> con filename del Content-Disposition;
+  toasts de éxito/cancelación/error; 403 muestra el detail del server.
+
+### FASE 5 — Pruebas y validación (COMPLETA)
+tests/test_operator_export.py — 10 casos:
+1. admin exporta básica (xlsx válido, 1 hoja, estados, ceros iniciales).
+2. admin exporta completa (7 hojas, participaciones/novedades, anti-fórmula).
+3. contraseña incorrecta → 403 claro; consulta → 403; sin token → 401/403.
+4. superadmin (rol superior) → 200.
+5. TODOS los operadores sin paginación: 23 ops con BATCH_SIZE=7 (lotes
+   internos forzados, sin faltantes/duplicados).
+6. documentos como texto (data_type 's', number_format '@').
+7. AuditLog registrado (completada) SIN la contraseña en details.
+8. cancel_check → ExportCancelled aborta básica y completa (no archivo).
+9. página /admin/operators incluye botones + ocultación para consulta.
+10. sin secretos en el Excel (hashes $2b$, rutas /static/, contraseña).
+Regresión del módulo: export+directory+approvals+block_unblock+
+events_history 37/37. JS del template: node ALL OK.
+
+### Cierre de la funcionalidad
+- Endpoints: POST /api/operators/export/{basic,full} (password en body,
+  require_superadmin_or_admin, 10/min, verify_password, AuditLog).
+- Cancelación: AbortController + request.is_disconnected() entre lotes;
+  sin temporales en disco (BytesIO). Único tramo no interrumpible:
+  wb.save final (<1s).
+- Despliegue: git pull + reiniciar backend + Ctrl+F5.
 
