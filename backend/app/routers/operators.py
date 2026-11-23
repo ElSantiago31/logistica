@@ -692,6 +692,9 @@ async def get_operator_event_history(
 ):
     """Historial de participación de un operador en eventos.
 
+    [SOLO CHECK-IN] Únicamente participaciones con estado 'checked_in'
+    (el operador realmente asistió): invitaciones, confirmaciones sin
+    asistencia, no_show y standby NO hacen parte del historial.
     Una fila por asignación (el doble turno genera una fila por etapa).
     Ordenado por fecha del evento descendente. Paginación vía skip/limit.
     Permisos: mismo criterio que el detalle del operador (staff con lectura,
@@ -712,10 +715,11 @@ async def get_operator_event_history(
     if not operator:
         return {"events": [], "total": 0, "skip": skip, "limit": limit}
 
-    # Total de participaciones (todas, no solo la página).
+    # Total de participaciones con check-in (todas, no solo la página).
     total_result = await db.execute(
         select(sa_func.count(EventAssignment.id)).where(
-            EventAssignment.operator_id == operator.id
+            EventAssignment.operator_id == operator.id,
+            EventAssignment.status == "checked_in",
         )
     )
     total = int(total_result.scalar() or 0)
@@ -725,7 +729,10 @@ async def get_operator_event_history(
         select(EventAssignment, Event, Role)
         .join(Event, EventAssignment.event_id == Event.id)
         .outerjoin(Role, EventAssignment.role_id == Role.id)
-        .where(EventAssignment.operator_id == operator.id)
+        .where(
+            EventAssignment.operator_id == operator.id,
+            EventAssignment.status == "checked_in",
+        )
         .order_by(Event.start_date.desc(), EventAssignment.created_at.desc())
         .offset(skip)
         .limit(limit)

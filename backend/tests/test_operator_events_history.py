@@ -2,12 +2,13 @@
 """Tests del historial de participación de operadores en eventos.
 
 Cubre GET /api/operators/{user_id}/events:
+- [SOLO CHECK-IN] únicamente participaciones con estado 'checked_in';
+  confirmed / no_show / invited / standby NO aparecen.
 - Campos y orden (fecha del evento desc).
 - Paginación skip/limit + total.
 - Operador sin eventos → lista vacía.
 - Aislamiento entre operadores.
 - Permisos: admin/consulta/self 200, otro operador 403, sin token 401.
-- Estados raros (rejected / no_show) incluidos.
 """
 import uuid
 from datetime import datetime, timezone
@@ -85,10 +86,13 @@ async def hist_env(db, client):
     e1 = await _mk_event(db, "Evento Antiguo", 1)
     e2 = await _mk_event(db, "Evento Reciente", 20)
 
-    # 3 participaciones: doble turno en e2 (2 etapas) + una en e1
-    await _mk_assignment(db, e1, op, role, "confirmed")
+    # Participaciones: 2 con check-in (las que DEBEN aparecer) + ruido que
+    # NO debe aparecer (confirmed, no_show, invited).
+    await _mk_assignment(db, e1, op, role, "checked_in")
+    await _mk_assignment(db, e1, op, role, "confirmed")            # ruido
     await _mk_assignment(db, e2, op, role, "checked_in", stage="previa")
-    await _mk_assignment(db, e2, op, role, "no_show", stage="desmontaje")
+    await _mk_assignment(db, e2, op, role, "no_show", stage="desmontaje")  # ruido
+    await _mk_assignment(db, e2, op, role, "invited", stage="evento")      # ruido
 
     # Otro operador con su propio evento (aislamiento)
     other_user = await _mk_user(db, "97002")
@@ -107,18 +111,32 @@ async def hist_env(db, client):
 
 
 @pytest.mark.asyncio
+async def test_only_checked_in_included(client, hist_env):
+    """[SOLO CHECK-IN] El historial excluye todo estado que no sea checked_in."""
+    op_user, _, _, admin, _ = hist_env
+    r = await client.get(f"/api/operators/{op_user.id}/events", headers=_hdr(admin))
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["total"] == 2
+    statuses = {e["status"] for e in data["events"]}
+    assert statuses == {"checked_in"}, f"estados inesperados: {statuses}"
+    names = [e["event_name"] for e in data["events"]]
+    assert names.count("Evento Antiguo") == 1
+    assert names.count("Evento Reciente") == 1
+
+@pytest.mark.asyncio
 async def test_history_fields_and_order(client, hist_env):
     op_user, _, _, admin, _ = hist_env
     r = await client.get(f"/api/operators/{op_user.id}/events", headers=_hdr(admin))
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["total"] == 3
+    assert data["total"] == 2
     evts = data["events"]
     # Orden por fecha desc: Reciente (día 20) primero
     assert evts[0]["event_name"] == "Evento Reciente"
-    assert evts[0]["status"] in ("checked_in", "no_show")
+    assert evts[0]["status"] == "checked_in"
     assert evts[0]["role_name"] == "Operador Logístico"
-    assert evts[0]["stage_label"] in ("Previa", "Desmontaje")
+    assert evts[0]["stage_label"] == "Previa"
     assert evts[0]["rate_applied"] == 120000
     assert evts[0]["admitted_by"] == "Coord Prueba"
     assert evts[-1]["event_name"] == "Evento Antiguo"
@@ -127,13 +145,15 @@ async def test_history_fields_and_order(client, hist_env):
 async def test_pagination(client, hist_env):
     op_user, _, _, admin, _ = hist_env
     r = await client.get(
-        f"/api/operators/{op_user.id}/events?limit=2&skip=2", headers=_hdr(admin)
+        f"/api/operators/{op_user.id}/events?limit=1&skip=1", headers=_hdr(admin)
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["total"] == 3
+    assert data["total"] == 2
     assert len(data["events"]) == 1
-    assert data["skip"] == 2 and data["limit"] == 2
+    # Página 2 (skip=1): el evento más antiguo
+    assert data["events"][0]["event_name"] == "Evento Antiguo"
+    assert data["skip"] == 1 and data["limit"] == 1
 
 @pytest.mark.asyncio
 async def test_operator_without_events(client, hist_env):
@@ -174,10 +194,3 @@ async def test_permissions(client, hist_env):
     # Sin token → bloqueado (la app responde 403 en autenticación ausente)
     r = await client.get(f"/api/operators/{op_user.id}/events")
     assert r.status_code in (401, 403)
-
-@pytest.mark.asyncio
-async def test_rare_statuses_included(client, hist_env):
-    op_user, _, _, admin, _ = hist_env
-    r = await client.get(f"/api/operators/{op_user.id}/events", headers=_hdr(admin))
-    statuses = {e["status"] for e in r.json()["events"]}
-    assert "no_show" in statuses and "confirmed" in statuses

@@ -423,3 +423,20 @@ activo":
   trae unbanned_by/unbanner_name/unban_reason y el listado
   is_active=false tambien). Suites: block_unblock+incidents 7/7.
 
+### ITERACION 7: historial de eventos solo con Check-in + UI compacta
+"En el historial de eventos de cada operador solo deben aparecer los que
+tuvieron estado Check-in; ademas no debe aparecer todo regado y la pagina
+debe cargar rapido":
+- Backend GET /api/operators/{id}/events: filtro status == 'checked_in'
+  en COUNT y SELECT → fuera invitaciones, confirmaciones sin asistencia,
+  no_show y standby. (La columna status ya tenia indice.)
+- Frontend operator_detail: cards regadas → tabla compacta (Fecha |
+  Evento | Etapa | Rol | Tarifa) con hover y overflow-x para movil;
+  titulo "Historial de Eventos · Check-in (N)"; el badge de estado deja
+  de existir (todo es check-in) y se eliminaron las constantes muertas
+  EVENT_STATUS_*. EVENTS_PAGE_SIZE 5→20 (menos rondas de "Cargar mas").
+- Tests: fixture con 2 checked_in + ruido (confirmed/no_show/invited);
+  test_only_checked_in_included nuevo; fields/order/pagination
+  ajustados; test_rare_statuses_included eliminado (exigia lo contrario).
+  Suites: history+directory+approvals 25/25.
+
