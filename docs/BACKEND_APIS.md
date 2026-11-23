@@ -193,7 +193,7 @@ UI: login redirige a `/admin/operators` · nav muestra solo Eventos y Operadores
 > UI: pestaña "⏳ Pendientes" en `/admin/operators` (visible para `admin` y `superadmin`).
 
 ### Funciones Auxiliares
-- `_save_operator_photo()` — Guarda foto con Pillow, genera thumbnail, retorna ruta
+- `save_operator_photo()` / `save_operator_photo_bytes()` (services/photos.py) — Guardan la foto con Pillow como **WebP** (completa máx 1024px q82 + miniatura 256×256 q80, EXIF corregido, nombre `op_<uid>_<rand>.webp` con sufijo único anti-caché-rancia). Migración de fotos antiguas JPEG/PNG: `scripts/optimize_photos_webp.py` (no destructivo, reanudable). Entrega: nginx cachea `/static/photos/` 7d y el SW usa stale-while-revalidate.
 
 ---
 

@@ -90,3 +90,7 @@ docs/MANUAL_ADMINISTRACION_PAGINA_WEB_PUBLICA.docx
 .claude/
 graphify-out/
 CLAUDE.md
+
+# Mediciones y reportes de migracion de fotos (artefactos locales del VPS/dev)
+backend/scripts/_photos_measure_*.json
+backend/scripts/_webp_migration_report.csv
