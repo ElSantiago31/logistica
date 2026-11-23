@@ -46,7 +46,7 @@ async def blk_env(db, client):
     db.add(op_profile)
     await db.commit()
     tok = create_access_token(user_id=admin.id, email=admin.email, user_type="admin")["token"]
-    return {"admin_tok": tok, "op_user": opu, "op_profile": op_profile}
+    return {"admin_tok": tok, "admin": admin, "op_user": opu, "op_profile": op_profile}
 
 
 @pytest.mark.asyncio
@@ -145,6 +145,20 @@ async def test_ban_then_unveto_from_detail_chain(client, blk_env):
         headers=H, json={"unban_reason": "Veto retirado desde el detalle del operador"},
     )
     assert r3.status_code == 200, r3.text
+    # [HISTORIAL] la respuesta incluye quién quitó el veto y el motivo
+    body3 = r3.json()
+    assert body3["is_active"] is False
+    assert body3["unbanned_by"] == str(blk_env["admin"].id)
+    assert body3["unbanner_name"], "falta unbanner_name (quién quitó el veto)"
+    assert body3["unban_reason"] == "Veto retirado desde el detalle del operador"
+
+    # El listado histórico (is_active=false) muestra quién/cuándo/por qué
+    r4 = await client.get("/api/incidents/bans?is_active=false", headers=H)
+    assert r4.status_code == 200, r4.text
+    hist = [b for b in r4.json() if b["id"] == body3["id"]]
+    assert hist, "el veto reactivado no aparece en el historial (is_active=false)"
+    assert hist[0]["unbanner_name"], "el historial no trae unbanner_name"
+    assert hist[0]["unban_reason"] == "Veto retirado desde el detalle del operador"
 
     s = _fresh()
     try:

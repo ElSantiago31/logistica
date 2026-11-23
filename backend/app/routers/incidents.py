@@ -270,6 +270,7 @@ async def list_bans(
             operator_name=f"{u.first_name} {u.last_name}".strip() if u else None,
             operator_document=u.document_number if u else None,
             banner_name=await _resolve_user_name(db, ban.banned_by),
+            unbanner_name=await _resolve_user_name(db, ban.unbanned_by),
         ))
     return out
 
@@ -399,6 +400,8 @@ async def reactivate_operator(
         operator_name=op_name,
         operator_document=op_doc,
         banner_name=await _resolve_user_name(db, ban.banned_by),
+        unbanner_name=await _resolve_user_name(db, ban.unbanned_by),
+
     )
 
 

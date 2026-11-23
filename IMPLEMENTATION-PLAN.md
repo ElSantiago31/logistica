@@ -408,3 +408,18 @@ activo":
   200 despues); cadena veto→detalle(operator_id)→reactivate deja
   is_banned=False. Regresion: incidents+approvals+directory 24/24.
 
+### HOTFIX: historial de quien quito el veto y su motivo
+"Pero no queda historial de quien le quito el veto, ni comentario":
+- La tabla operator_bans SI guardaba unbanned_by/unbanned_at/
+  unban_reason, pero: BanResponse no exponia unbanner_name (solo
+  banner_name) → la UI no podia mostrar QUIEN; y el boton Quitar Veto
+  del detalle enviaba un motivo fijo sin preguntar.
+- Fix backend: BanResponse.unbanner_name resuelto via _resolve_user_name
+  en list_bans y en la respuesta de /api/incidents/bans/reactivate.
+- Fix frontend: pestaña Vetos (renderBans) muestra "Reactivado por
+  <nombre> · <fecha> — <motivo>" (con esc()); unvetoOp() del detalle
+  ahora pide motivo opcional (prompt) que queda en el historial.
+- Tests: test_ban_then_unveto_from_detail_chain extendido (respuesta
+  trae unbanned_by/unbanner_name/unban_reason y el listado
+  is_active=false tambien). Suites: block_unblock+incidents 7/7.
+

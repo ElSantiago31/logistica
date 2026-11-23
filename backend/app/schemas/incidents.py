@@ -69,6 +69,8 @@ class BanResponse(BaseModel):
     operator_name: Optional[str] = None
     operator_document: Optional[str] = None
     banner_name: Optional[str] = None
+    # [HISTORIAL REACTIVACIÓN] quién quitó el veto (nombre legible)
+    unbanner_name: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

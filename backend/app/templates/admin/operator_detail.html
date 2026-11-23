@@ -723,11 +723,14 @@
     async function unvetoOp(){
         if(!currentOp||!currentOp.operator_id){toast('No se pudo identificar el perfil del operador','error');return}
         if(!confirm('¿Quitar el veto a este operador?\n\nPodrá volver a iniciar sesión inmediatamente.'))return;
+        // [HISTORIAL] motivo opcional que queda registrado en el historial de vetos
+        const reason = prompt('Motivo de la reactivación (opcional, quedará en el historial de vetos):', '');
+        if (reason === null) return; // canceló
         try{
             const r=await fetch('/api/incidents/bans/reactivate?operator_id='+currentOp.operator_id,{
                 method:'POST',
                 headers:{...authH(),'Content-Type':'application/json'},
-                body:JSON.stringify({unban_reason:'Veto retirado desde el detalle del operador'})
+                body:JSON.stringify({unban_reason: reason.trim() || null})
             });
             if(r.ok){toast('Veto retirado','success');setTimeout(()=>load(),800)}
             else{const e=await r.json();toast(e.detail||'Error','error')}
