@@ -2,7 +2,7 @@ import io
 import json
 import uuid
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,7 @@ from app.services.photos import save_operator_photo_bytes, delete_operator_photo
 from app.services.documents import delete_rut_pdf, delete_id_document_photos, save_rut_pdf_bytes
 from app.models.audit import AuditLog
 from app.dependencies.auth import get_current_active_user, require_superadmin_or_admin, require_superadmin
+from app.dependencies.rate_limit import limiter
 
 router = APIRouter(prefix="/api/operators", tags=["Operators"])
 
@@ -956,3 +957,115 @@ async def unblock_operator_endpoint(
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operador no encontrado")
     return {"message": "Operador desbloqueado exitosamente"}
+
+
+# --- Exportación Excel de operadores (básica / completa) ---
+
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+async def _run_operator_export(
+    request: Request,
+    db: AsyncSession,
+    current_user: User,
+    body: dict,
+    kind: str,
+):
+    """Lógica común de /export/basic y /export/full.
+
+    1. Verifica la contraseña del usuario autenticado en el backend
+       (verify_password de passlib/bcrypt — mismo mecanismo del login y
+       de la eliminación de eventos). La contraseña NO se loguea ni
+       persiste en ningún lado.
+    2. Genera el Excel con cancelación real: entre lotes se comprueba
+       request.is_disconnected(); si el cliente abortó, se lanza
+       ExportCancelled, NO se serializa el workbook y no se envía nada.
+    3. Audita el resultado en AuditLog (sin datos personales).
+    """
+    from fastapi.responses import Response
+    from app.services.auth import verify_password
+    from app.services.operator_export import (
+        generate_basic_export, generate_full_export, ExportCancelled, now_colombia,
+    )
+
+    action = f"export_operators_{kind}"
+    password = str((body or {}).get("password") or "")
+
+    # [PERMISOS + CONTRASEÑA] siempre en backend, nunca en frontend.
+    if not verify_password(password, current_user.password_hash):
+        db.add(AuditLog(
+            user_id=current_user.id, action=action, resource_type="operator",
+            details="resultado: password_incorrecta",
+        ))
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Contraseña incorrecta. Exportación cancelada.",
+        )
+
+    async def cancel_check():
+        if await request.is_disconnected():
+            raise ExportCancelled()
+
+    try:
+        if kind == "basic":
+            data, total = await generate_basic_export(db, cancel_check)
+        else:
+            data, total = await generate_full_export(db, cancel_check)
+    except ExportCancelled:
+        db.add(AuditLog(
+            user_id=current_user.id, action=action, resource_type="operator",
+            details="resultado: cancelada por el usuario",
+        ))
+        await db.commit()
+        raise HTTPException(status_code=499, detail="Exportación cancelada por el usuario")
+
+    db.add(AuditLog(
+        user_id=current_user.id, action=action, resource_type="operator",
+        details=f"resultado: completada; operadores: {total}",
+    ))
+    await db.commit()
+
+    stamp = now_colombia().strftime("%Y%m%d_%H%M")
+    prefix = "operadores_basicos" if kind == "basic" else "operadores_completos"
+    filename = f"{prefix}_{stamp}.xlsx"
+    return Response(
+        content=data,
+        media_type=XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/export/basic")
+@limiter.limit("10/minute")
+async def export_operators_basic(
+    request: Request,
+    body: dict = None,
+    current_user: User = Depends(require_superadmin_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Exporta TODOS los operadores a Excel (.xlsx) — modalidad básica.
+
+    1 hoja con los datos esenciales (nombre, documento, contacto, ciudad,
+    estado, rol, EPS). Requiere confirmar la contraseña actual en el body
+    ({"password": "..."}). Solo Administrador o superior.
+    """
+    return await _run_operator_export(request, db, current_user, body, "basic")
+
+
+@router.post("/export/full")
+@limiter.limit("10/minute")
+async def export_operators_full(
+    request: Request,
+    body: dict = None,
+    current_user: User = Depends(require_superadmin_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Exporta TODOS los operadores a Excel (.xlsx) — modalidad completa.
+
+    7 hojas: Operadores (perfil completo), Participaciones, Novedades,
+    Vetos, Evaluaciones, Pagos y Referidos. Requiere confirmar la
+    contraseña actual en el body ({"password": "..."}). Solo Administrador
+    o superior.
+    """
+    return await _run_operator_export(request, db, current_user, body, "full")

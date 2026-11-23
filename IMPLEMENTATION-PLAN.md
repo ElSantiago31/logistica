@@ -440,3 +440,139 @@ debe cargar rapido":
   ajustados; test_rare_statuses_included eliminado (exigia lo contrario).
   Suites: history+directory+approvals 25/25.
 
+---
+
+# EXPORTACIÓN EXCEL DE OPERADORES (.xlsx) — plan por fases
+
+## FASE 1 — Auditoría (COMPLETA, sin cambios de código)
+
+Hallazgos clave:
+- **openpyxl ya instalada** y en uso (planilla_excel, novedades_excel,
+  operator_import, routers/referrals.py). No hay pandas/xlsxwriter.
+- **Precedentes de descarga .xlsx**: GET /api/referrals/export y
+  payroll (/novedades-excel, planilla) — Workbook → BytesIO →
+  StreamingResponse + Content-Disposition. Frontend payroll.html:
+  fetch con auth → blob → descarga.
+- **Verificación de contraseña**: services/auth.verify_password
+  (passlib/bcrypt). Precedente EXACTO en routers/events.py:104-106
+  (eliminar evento exige {password} en body, 403 si falla). Reusable.
+- **Rate limit**: slowapi limiter compartido (get_client_ip anti-spoof
+  via Nginx); login usa @limiter.limit("20/minute").
+- **Permisos**: require_superadmin_or_admin = roles
+  ("superadmin","admin","owner") → exactamente "Administrador o
+  superior". operators.html oculta acciones a IS_CONSULTA_ROLE.
+- **Auditoría**: AuditLog (user_id, action, resource_type, details,
+  ip, user_agent) — patrón ya usado en approve/reject del módulo.
+- **Modelos**: User (personales/contacto/estado; EXCLUIR password_hash,
+  session_epoch), Operator (perfil completo + eps/pension joins +
+  experience_roles IDs), EventAssignment (evento/etapa/jornada/estado/
+  rol/tarifa/coordinadores/uniformes), OperatorIncident, OperatorBan,
+  Evaluation (4 scores+overall), PayrollRecord (EXCLUIR signature_data),
+  Referral/ReferralCode. Estados derivados: combinado (activo =
+  is_active && !is_banned, criterio del directorio) y RUT (property
+  rut_days_remaining).
+- **Cancelación**: viable con generación por lotes (500-1000 filas) +
+  await request.is_disconnected() entre lotes (aborta TODO: consultas,
+  escritura, y NO ejecuta wb.save) + AbortController en frontend (corta
+  espera/transferencia). BytesIO en memoria → sin temporales en disco.
+  El volcado final wb.save (<1s) no es interrumpible (documentado).
+
+## FASE 2 — Diseño (APROBADA PARA IMPLEMENTAR)
+
+### Endpoints (nuevos, en routers/operators.py)
+- `POST /api/operators/export/full`  body {"password": "..."} → xlsx completo
+- `POST /api/operators/export/basic` body {"password": "..."} → xlsx básico
+- Ambos: Depends(require_superadmin_or_admin) + @limiter.limit("10/minute")
+  + verify_password(body.password, current_user.password_hash) → 403
+  "Contraseña incorrecta. Exportación cancelada." + AuditLog
+  (action=export_operators_full|basic, details=total+estado, sin datos
+  personales). POST (password en body, jamás en query). Contraseña no
+  se loguea ni persiste.
+- Response: StreamingResponse(BytesIO, media_type xlsx,
+  Content-Disposition attachment; filename="operadores_completos_
+  YYYYMMDD_HHMM.xlsx" | "operadores_basicos_YYYYMMDD_HHMM.xlsx").
+
+### Servicio nuevo app/services/operator_export.py
+- `generate_basic_export(db, cancel_check) -> bytes`
+- `generate_full_export(db, cancel_check) -> bytes`
+- `cancel_check()` (async, inyectado por el router =
+  request.is_disconnected) → lanza ExportCancelled entre lotes.
+- Helpers: `_safe_text` (anti-fórmula: si empieza con =,+,-,@,CR,tab →
+  anteponer "'"), `_style_header` (Font/Fill como novedades_excel),
+  columnas documento/teléfono con number_format='@' (texto, ceros
+  iniciales), fechas como date con formato DD/MM/YYYY, montos float.
+- Estructura por hoja: fila 1 = título + "Generado: <fecha>" +
+  N registros; fila 2 = encabezados estilizados; freeze_panes fila 3.
+
+### Consultas (evitando N+1, todo por lotes de 1000 con cancel_check)
+- Básica (1 hoja "Operadores"): select(User, Operator, EPS, PensionFund)
+  outerjoins where user_type='operator' order por documento + prefetch
+  dict roles (User.role_id→name). Columnas: Nombre completo, Tipo/No.
+  documento, Teléfono, WhatsApp, Email, Ciudad, Estado (Activo/Bloqueado/
+  Vetado/Pendiente), Rol, EPS, Fecha registro.
+- Completa (7 hojas):
+  1. "Operadores" — 1 fila por operador: TODOS los campos del perfil
+     (personales, contacto+emergencia, ubicación, RH/género/nacimiento,
+     educación, roles con experiencia (IDs→nombres), protocolo, tamaño
+     eventos, tallas, EPS/pensión, estado combinado + flags
+     (aprobado/activo/vetado/verificado/event_only/background check),
+     RUT (Cargado/Pendiente N días, flags foto/cédula Sí-No), rating,
+     total eventos, notas admin, fecha registro, último login.
+     EXCLUYE: password_hash, session_epoch, rutas de archivos,
+     signature_data.
+  2. "Participaciones" — EventAssignment join Event + Role + jornada:
+     operador (doc), evento, fecha inicio, ciudad, estado evento,
+     etapa, jornada(fecha), estado asignación, rol, tarifa,
+     programado por, admitido por, uniformes (camisa/chaqueta/gorra),
+     invitado/confirmado el.
+  3. "Novedades" — OperatorIncident join Event + dict grabador.
+  4. "Vetos" — OperatorBan + dicts banner/unbanner (nombres),
+     motivo, observaciones, estado, reactivación (quién/cuándo/motivo).
+  5. "Evaluaciones" — Evaluation join Event + dict evaluador.
+  6. "Pagos" — PayrollRecord join Event (monto, estado, factura,
+     firmado/pagado el). SIN firma PNG.
+  7. "Referidos" — Referral (código usado, referente, fecha) +
+     ReferralCode propios (código, activo).
+  Joins prefetch: users dict (nombres), roles dict, jornadas dict —
+  mismas técnicas que ya usa /pending (ref_map) y get_operators.
+
+### Frontend (operators.html)
+- Card "Search + Tabs": bloque derecho con 2 botones (ocultos si
+  IS_CONSULTA_ROLE): "⬇️ Completa" (bg-gray-800) y "⬇️ Básica"
+  (bg-blue-600) — mismos estilos de botón de la página.
+- Modal exportModal (mismo patrón visual del resto de la app): título
+  según modalidad, input type=password, Cancelar / Confirmar descarga.
+- Flujo: botón → modal → confirmar → POST fetch con AbortController →
+  indicador "Generando Excel…" + botón "❌ Cancelar descarga" (abort())
+  → blob → <a download> con filename del Content-Disposition → toast
+  éxito. 403 contraseña → toast error y no inicia. abort() → toast
+  "Descarga cancelada". Estados sin % (arquitectura no lo permite).
+- user_type ya disponible en localStorage (patrón línea 60).
+
+### FASE 3 — Backend (COMPLETA)
+- Nuevo `app/services/operator_export.py`: generate_basic_export (1 hoja)
+  y generate_full_export (7 hojas) con consultas por lotes (BATCH_SIZE
+  1000) + cancel_check entre lotes, prefetch dict (roles/usuarios/
+  operadores/jornadas) sin N+1, _safe_text anti-fórmula ('=','+','-','@',
+  tab,CR → prefijo apóstrofe), _ensure_text + number_format '@' para
+  documentos/teléfonos (ceros iniciales), _naive() para datetimes
+  (openpyxl no soporta tzinfo — hallazgo del smoke test), COLOMBIA_TZ =
+  UTC-5 fijo (sin ZoneInfo: el venv no tiene tzdata), BytesIO (sin
+  temporales). EXCLUIDO: password_hash, session_epoch, rutas de
+  archivos (→ flags Sí/No), signature_data.
+- routers/operators.py: POST /api/operators/export/basic y /export/full
+  con require_superadmin_or_admin + @limiter.limit("10/minute") +
+  verify_password (patrón events.py delete) → 403 "Contraseña
+  incorrecta. Exportación cancelada." + AuditLog (completada/cancelada/
+  password_incorrecta, sin datos personales) + Response xlsx con
+  filename operadores_basicos|completos_YYYYMMDD_HHMM.xlsx (hora
+  Colombia). ExportCancelled → HTTP 499 (no se serializa el workbook).
+- Smoke/suite inicial: tests/test_operator_export.py (3 casos: flujo
+  básico con ceros iniciales + estados, flujo completo 7 hojas +
+  anti-fórmula, password incorrecta/consulta/sin token). Regresión:
+  directory+approvals+block_unblock+export 24/24.
+
+### FASE 4 — Frontend (PENDIENTE): botones + modal + cancelación.
+### FASE 5 — Tests (PENDIENTE): ampliar test_operator_export.py a los
+18 puntos de validación del requerimiento.
+
