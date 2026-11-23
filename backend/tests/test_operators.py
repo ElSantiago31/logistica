@@ -170,6 +170,9 @@ async def test_upload_photo(client: AsyncClient, operator_token: str, sample_ope
     data = response.json()
     assert data["photo_path"].startswith("/static/photos/")
     assert data["photo_thumbnail_path"].startswith("/static/photos/thumbnails/")
+    # [FOTOS-WEBP] las subidas se guardan directamente en .webp (como las cédulas)
+    assert data["photo_path"].endswith(".webp")
+    assert data["photo_thumbnail_path"].endswith(".webp")
     
     # Ensure physical files exist (thumbnail usa sufijo _thumb, ver photos.py)
     filename = data["photo_path"].split("/")[-1]

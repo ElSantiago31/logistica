@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     PHOTOS_DIR: str = "./data/photos"
     PHOTOS_THUMBNAIL_DIR: str = "./data/photos/thumbnails"
     PHOTO_MAX_SIZE_MB: int = 5
+    # Compresión WebP (mismo criterio que las cédulas): foto completa y miniatura
+    # se guardan directamente en .webp — menor peso y sin archivos dobles.
+    PHOTO_WEBP_QUALITY: int = 82
+    PHOTO_THUMB_WEBP_QUALITY: int = 80
 
     # Static assets base dir (sirve también imágenes de contenido de la home)
     STATIC_DIR: str = "./data/static"

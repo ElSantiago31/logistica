@@ -7,13 +7,17 @@ Entry points:
 - save_operator_photo_bytes(raw, user_id): for raw bytes (authenticated UploadFile)
 
 Both return (photo_url, thumbnail_url) as '/static/photos/...'.
-All images are normalized to JPEG, max 1024×1024, quality 88, with EXIF correction.
+All images are re-encoded to WebP (mismo criterio que las cédulas en documents.py):
+full max 1024×1024 quality PHOTO_WEBP_QUALITY, thumbnail 256×256 square quality
+PHOTO_THUMB_WEBP_QUALITY, with EXIF correction. File names carry a random suffix
+so a re-upload never collides with browser/CDN/SW caches (URL nueva = caché nueva).
 """
 import base64
 import binascii
 import io
 import os
 import re
+import secrets
 
 from PIL import Image, ImageOps
 from fastapi import HTTPException, status
@@ -26,8 +30,9 @@ _MAX_RAW_BYTES = settings.PHOTO_MAX_SIZE_MB * 1024 * 1024
 _ALLOWED_MIME = ("image/jpeg", "image/png", "image/webp")
 _PHOTO_MAX_DIM = 1024   # full photo max dimension
 _THUMB_SIZE = (256, 256)  # square thumbnail
-_FULL_QUALITY = 88
-_THUMB_QUALITY = 80
+# WebP de salida (method=6 = máxima compresión; la entrada puede ser JPEG/PNG/WebP)
+_FULL_FORMAT_KW = {"format": "WEBP", "quality": settings.PHOTO_WEBP_QUALITY, "method": 6}
+_THUMB_FORMAT_KW = {"format": "WEBP", "quality": settings.PHOTO_THUMB_WEBP_QUALITY, "method": 6}
 
 
 # --- Validation helpers ---
@@ -108,15 +113,15 @@ def _process_image(raw: bytes) -> tuple[bytes, bytes]:
     # Resize full image if too large (keep aspect ratio)
     img.thumbnail((_PHOTO_MAX_DIM, _PHOTO_MAX_DIM), Image.Resampling.LANCZOS)
 
-    # Full photo -> JPEG
+    # Full photo -> WebP
     full_buf = io.BytesIO()
-    img.save(full_buf, format="JPEG", quality=_FULL_QUALITY, optimize=True)
+    img.save(full_buf, **_FULL_FORMAT_KW)
     full_bytes = full_buf.getvalue()
 
     # Thumbnail (square center-crop, biased toward face area)
     thumb = ImageOps.fit(img, _THUMB_SIZE, method=Image.Resampling.LANCZOS, bleed=0.0, centering=(0.5, 0.4))
     thumb_buf = io.BytesIO()
-    thumb.save(thumb_buf, format="JPEG", quality=_THUMB_QUALITY, optimize=True)
+    thumb.save(thumb_buf, **_THUMB_FORMAT_KW)
     thumb_bytes = thumb_buf.getvalue()
 
     return full_bytes, thumb_bytes
@@ -165,9 +170,12 @@ def save_operator_photo_bytes(raw: bytes, operator_user_id) -> tuple[str, str]:
     _validate_raw(raw)
     full_bytes, thumb_bytes = _process_image(raw)
 
-    base_name = f"op_{str(operator_user_id).replace('-', '')[:16]}"
-    photo_name = f"{base_name}.jpg"
-    thumb_name = f"{base_name}_thumb.jpg"
+    # Sufijo aleatorio: al re-subir una foto el nombre cambia → la caché del
+    # navegador/CDN/SW nunca sirve la foto anterior (el llamador borra los
+    # archivos viejos vía delete_operator_photos antes de llamar aquí).
+    base_name = f"op_{str(operator_user_id).replace('-', '')[:16]}_{secrets.token_hex(2)}"
+    photo_name = f"{base_name}.webp"
+    thumb_name = f"{base_name}_thumb.webp"
 
     _persist_files(photo_name, thumb_name, full_bytes, thumb_bytes)
 
