@@ -602,6 +602,22 @@ tests/test_operator_export.py — 10 casos:
 Regresión del módulo: export+directory+approvals+block_unblock+
 events_history 37/37. JS del template: node ALL OK.
 
+### HOTFIX: descarga completa fallaba con vetos/referidos en BD
+"AttributeError: operator_id al generar la descarga completa":
+- Raiz: _sheet_vetos / _sheet_referidos usan selects de UNA sola
+  entidad (select(OperatorBan), select(Referral), select(ReferralCode));
+  _batched entrega Rows y b.operator_id explota en el Row (la clave es
+  el nombre de la entidad, no la columna). Los selects multi-entidad
+  (unpacking u, op, eps, pf) nunca fallaron.
+- Por qué no lo atraparon los tests: el fixture NO tenía filas en
+  operator_bans/referrals (loop vacío = código muerto no ejecutado);
+  la BD real del usuario sí.
+- Fix: desempaquetar el Row de un elemento: async for (b,) in ...
+  (vetos, referidos referido y referente).
+- Tests: fixture ahora crea OperatorBan + ReferralCode + Referral;
+  test_full_export_flow afirma Vetos=1 fila con su motivo y
+  Referidos=2 filas. Suite 10/10.
+
 ### Cierre de la funcionalidad
 - Endpoints: POST /api/operators/export/{basic,full} (password en body,
   require_superadmin_or_admin, 10/min, verify_password, AuditLog).

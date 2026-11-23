@@ -9,8 +9,9 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.events import Event, EventAssignment
-from app.models.incidents import OperatorIncident
+from app.models.incidents import OperatorBan, OperatorIncident
 from app.models.operators import Operator
+from app.models.referrals import Referral, ReferralCode
 from app.models.users import User
 from app.services.auth import create_access_token, hash_password
 
@@ -45,6 +46,13 @@ async def exp_env(db, client):
                            stage="evento", rate_applied=120000, admitted_by="Coord"))
     db.add(OperatorIncident(event_id=ev.id, operator_id=o2.id, incident_type="observacion",
                             description="Prueba", recorded_by=admin.id))
+    # [REGRESIÓN hoja Vetos/Referidos] datos en esas tablas (el bug del Row
+    # de una sola entidad solo aparece cuando HAY filas que iterar).
+    db.add(OperatorBan(operator_id=o2.id, reason="Veto de prueba", banned_by=admin.id))
+    db.add(ReferralCode(operator_id=o2.id, code="AC-TEST-1", created_by=admin.id))
+    db.add(Referral(referrer_operator_id=o2.id, referred_operator_id=o1.id,
+                    code_used="AC-TEST-1",
+                    registered_at=datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)))
     await db.commit()
     tok = lambda u: {"Authorization": "Bearer " + create_access_token(
         user_id=u.id, email=u.email, user_type=u.user_type)["token"]}
@@ -89,6 +97,12 @@ async def test_full_export_flow(client, exp_env):
                              "Vetos", "Evaluaciones", "Pagos", "Referidos"]
     assert wb["Participaciones"].max_row == 3  # título+headers+1
     assert wb["Novedades"].max_row == 3
+    # [REGRESIÓN] hojas Vetos y Referidos con datos reales (bug del Row)
+    assert wb["Vetos"].max_row == 3, "el veto de prueba no se exportó"
+    vh = [c.value for c in wb["Vetos"][2]]
+    motivo = wb["Vetos"].cell(row=3, column=vh.index("Motivo") + 1).value
+    assert motivo == "Veto de prueba"
+    assert wb["Referidos"].max_row == 4, "esperados 2 registros de referidos"
     # anti-fórmula: celda de nombre empieza con apóstrofe, no es fórmula
     ws = wb["Operadores"]
     h = [c.value for c in ws[2]]

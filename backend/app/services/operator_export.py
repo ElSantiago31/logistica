@@ -481,7 +481,8 @@ async def _sheet_vetos(db, wb, cancel_check, op_labels, user_names, stamp) -> in
     ws = _add_sheet(wb, "Vetos", BAN_HEADERS)
     stmt = select(OperatorBan).order_by(OperatorBan.operator_id, OperatorBan.created_at)
     total = 0
-    async for b in _batched(db, stmt, cancel_check):
+    # select de UNA sola entidad → cada Row trae un solo elemento: (b,)
+    async for (b,) in _batched(db, stmt, cancel_check):
         doc, name = op_labels.get(b.operator_id, ("s/d", ""))
         ws.append([
             _ensure_text(doc),
@@ -582,7 +583,8 @@ async def _sheet_referidos(db, wb, cancel_check, op_labels, stamp) -> int:
     # Como referido: se registró con el código de otro operador
     stmt = select(Referral).order_by(Referral.referred_operator_id)
     total = 0
-    async for r in _batched(db, stmt, cancel_check):
+    # select de UNA sola entidad → cada Row trae un solo elemento: (r,)
+    async for (r,) in _batched(db, stmt, cancel_check):
         doc, name = op_labels.get(r.referred_operator_id, ("s/d", ""))
         _, ref_name = op_labels.get(r.referrer_operator_id, ("", ""))
         ws.append([
@@ -598,7 +600,7 @@ async def _sheet_referidos(db, wb, cancel_check, op_labels, stamp) -> int:
         total += 1
     # Como referente: tiene su propio código
     stmt2 = select(ReferralCode).order_by(ReferralCode.operator_id)
-    async for c in _batched(db, stmt2, cancel_check):
+    async for (c,) in _batched(db, stmt2, cancel_check):
         doc, name = op_labels.get(c.operator_id, ("s/d", ""))
         ws.append([
             "Referente (tiene código)",
