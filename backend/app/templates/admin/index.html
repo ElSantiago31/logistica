@@ -137,7 +137,7 @@
 
         function memberLi(member, isMulti) {
             const avatar = member.photo_thumbnail_path
-                ? `<img src="${member.photo_thumbnail_path}" class="w-7 h-7 rounded-full object-cover flex-shrink-0 ${isMulti ? 'ring-2 ring-yellow-400' : ''}">`
+                ? `<img src="${member.photo_thumbnail_path}" class="w-7 h-7 rounded-full object-cover flex-shrink-0 ${isMulti ? 'ring-2 ring-yellow-400' : ''}" loading="lazy" decoding="async" width="28" height="28">`
                 : `<div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0 ${isMulti ? 'ring-2 ring-yellow-400' : ''}" style="background:${isMulti ? '#eab308' : '#cf9b62'};">${(member.name||'?').charAt(0)}</div>`;
             return `
                 <li class="py-2">
@@ -232,7 +232,7 @@
                     <ul class="divide-y divide-gray-100">`;
             pageMembers.forEach(member => {
                 const sinAvatar = member.photo_thumbnail_path
-                    ? `<img src="${member.photo_thumbnail_path}" class="w-7 h-7 rounded-full object-cover flex-shrink-0">`
+                    ? `<img src="${member.photo_thumbnail_path}" class="w-7 h-7 rounded-full object-cover flex-shrink-0" loading="lazy" decoding="async" width="28" height="28">`
                     : `<div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style="background:#9ca3af;">${(member.name||'?').charAt(0)}</div>`;
                 html += `
                     <li class="py-2 flex items-center justify-between">

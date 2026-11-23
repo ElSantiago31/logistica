@@ -364,7 +364,9 @@
                     :'<span class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">🔒 Bloqueado</span>'));
         const avatarHtml = o.photo_path
             ? '<div onclick="openPhotoViewer(\''+o.photo_path+'\')" class="relative cursor-pointer group">'+
-                '<img src="'+o.photo_path+'" class="w-16 h-16 rounded-full object-cover border-2 border-white/40 group-hover:opacity-80 transition">'+
+                // [FOTOS-WEBP] el header (64px) usa la MINIATURA; la completa solo
+                // se descarga al abrir el lightbox (openPhotoViewer).
+                '<img src="'+(o.photo_thumbnail_path||o.photo_path)+'" class="w-16 h-16 rounded-full object-cover border-2 border-white/40 group-hover:opacity-80 transition" width="64" height="64" decoding="async">'+
                 '<div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition bg-black/40 rounded-full">'+
                     '<svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6M7 10h6"/></svg>'+
                 '</div>'+
