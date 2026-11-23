@@ -1899,6 +1899,23 @@ async function downloadForOffline() {
         const checked = eventAssignments.filter(a => a.status === 'checked_in').length;
         updateStats(countRelevantForCheckin(eventAssignments), checked);
 
+        // [FOTOS-WEBP] Precarga de miniaturas para el modo offline: el SW las
+        // guarda en CacheStorage al recibir 200 (antes solo se guardaban las
+        // URLs → avatares rotos offline para operadores no vistos antes online).
+        // Lotes de 5 para no saturar la red; los errores individuales se ignoran.
+        try {
+            const thumbs = [...new Set((eventData.assignments || [])
+                .map(a => a.photo_url).filter(Boolean))];
+            let done = 0;
+            for (let i = 0; i < thumbs.length; i += 5) {
+                await Promise.all(thumbs.slice(i, i + 5).map(async u => {
+                    try { await fetch(u); } catch (e) { /* individual */ }
+                    done++;
+                }));
+                logEl.textContent = `📥 Fotos offline: ${done}/${thumbs.length}`;
+            }
+        } catch (e) { console.warn('Prefetch de fotos (no bloquea):', e); }
+
         btn.textContent = `✅ ${eventAssignments.length} operadores guardados`;
         logEl.textContent = `✅ Descarga exitosa: ${new Date().toLocaleTimeString()}`;
     } catch(e) {
