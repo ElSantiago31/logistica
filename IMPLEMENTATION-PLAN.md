@@ -16,7 +16,48 @@ Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MIT
 
 ---
 
-# Implementation Plan — Optimización de carga de fotografías de operadores
+# IMPLEMENTATION PLAN — Auditoría legal (datos personales / T&C / cookies)
+
+> **Encargo:** auditoría legal y técnica completa (Ley 1581/2012 y conexas) con sistema
+> de cumplimiento documental, técnico y probatorio demostrable ante la SIC.
+> **Informe completo:** `docs/AUDITORIA_LEGAL.md` (fuente de verdad; 11 secciones,
+> 13 hallazgos H1-H13, matriz con severidad y remediación).
+> *(Plan anterior — fotos WebP — COMPLETADO y verificado en producción: 3266d26.)*
+
+## ESTADO (estructura de fases del encargo)
+
+| Fase | Estado |
+|---|---|
+| 1. Auditoría legal y documental | COMPLETADA (sin modificar documentos) |
+| 2. Auditoría técnica | COMPLETADA (registro/BD/consentimientos/scripts/cookies reales) |
+| 3. Diagnóstico y propuesta | COMPLETADA — **ESPERANDO APROBACIÓN DEL USUARIO** |
+| 4. Corrección de documentos legales | Pendiente de aprobación |
+| 5. Implementación técnica (bloques 5.1-5.4) | Pendiente de aprobación |
+| 6. Revisión de usuarios existentes | Pendiente (re-aceptación al login, sin marcar retroactivamente) |
+| 7. Validación final | Pendiente (checklist del encargo) |
+
+## Hallazgos críticos (resumen; detalle y fuentes en AUDITORIA_LEGAL.md)
+- H1: NO existen Términos y Condiciones.
+- H2: consentimiento de datos validado SOLO en el cliente; la API registra sin autorización.
+- H3: NO existe evidencia probatoria de aceptaciones (sin versión/fecha/IP/UA).
+- H4: GA4 ACTIVO en producción sin consentimiento ni política de cookies.
+- Medios: encargados no declarados (Zenvia/Google/SMTP), RH sensible con aviso genérico,
+  menores (15+/representante) sin implementación, autosave con sensibles sin TTL,
+  RNBD pendiente (sic.gov.co caído durante la auditoría; confirmar activos).
+
+## Decisiones pendientes del usuario
+1. GA4: **desactivar** (vía .env, cierra H4) **o mantener + banner/consentimiento** (Bloque 5.3).
+2. Aprobar el plan de Fases 4-7 para comenzar corrección de documentos e implementación.
+3. Externo: NIT completo, activos totales (RNBD), abogado para validar textos finales.
+
+## Normativa analizada (fuentes)
+Ley 1581/2012 y Ley 2300/2023 (texto oficial Secretaría del Senado — verificadas),
+Decreto 1377/2013 / Decreto 1074/2015, Ley 527/1999, Ley 1480/2011, Ley 1098/2006,
+Ley 1266/2008 (no aplicable). SIC: 2 intentos de consulta fallidos (documentado).
+
+---
+
+# IMPLEMENTATION PLAN (ANTERIOR) — Optimización de carga de fotografías de operadores
 
 > **Decisión del usuario (Fase 2):** las fotos de perfil deben guardarse en **WebP**
 > (como ya se hace con las cédulas en `documents.py`), además de optimizar la

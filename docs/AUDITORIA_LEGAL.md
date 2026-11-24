@@ -199,11 +199,104 @@ inmediata de bajo costo: desactivar GA4 (`GA_MEASUREMENT_ID=`) o condicionar su 
 al consentimiento (banner con aceptar/rechazar, preferencia persistida, respetada
 por el tag).
 
+### 6.1 Detalle por mecanismo (campos exigidos)
+
+| Mecanismo | Tipo de información | Duración/Expiración | Propio/Tercero | ¿Necesario? | ¿Datos personales? | Clasificación |
+|---|---|---|---|---|---|---|
+| localStorage `access_token` | JWT (user_id, email, rol) | **30 min** (JWT_ACCESS_TOKEN_EXPIRE_MINUTES), renovación proactiva | Propio | **SÍ** (sesión) | SÍ | **Estrictamente necesaria** |
+| localStorage `refresh_token` | JWT rotativo | **7 días** (JWT_REFRESH_TOKEN_EXPIRE_DAYS) | Propio | **SÍ** (sesión) | SÍ | **Estrictamente necesaria** |
+| localStorage `user` | Perfil básico (nombre, user_type) | Hasta logout (`localStorage.clear`) | Propio | SÍ (UI) | SÍ | **Estrictamente necesaria** |
+| localStorage `enroll_autosave` | Datos del formulario **incl. RH y contacto de emergencia** | **Persistente sin TTL** hasta envío | Propio | No (conveniencia) | SÍ (sensibles) | **Funcional — brecha** |
+| localStorage `checkin_device_id` | ID aleatorio `dev_*` | Persistente indefinido | Propio | No (offline PWA) | SÍ (identificador) | **Funcional** |
+| localStorage `admin-theme`, mute alertas | Preferencia | Persistente | Propio | No | No | **Funcional** |
+| Service Worker + CacheStorage | Datos de eventos + miniaturas | Según versión SW (ayc-v3) | Propio | **SÍ** (modo offline) | SÍ (fotos) | **Estrictamente necesaria** |
+| Cookies GA4 `_ga`/`_ga_*` | ID de cliente + interacciones | `_ga` ~2 años; `_ga_*` sesión/90 días (estándar Google) | **Tercero (Google LLC)** | **NO** | SÍ | **Analítica — requiere autorización** |
+| Script gtag.js (googletagmanager.com) | Carga + IP de conexión | Por sesión de carga | Tercero | NO | Indirecto (IP) | **Analítica** |
+| htmx / Dexie / signature_pad (unpkg) | Solo código; el CDN registra IP/UA en logs | Por sesión de carga | Tercero | No (librería) | Indirecto | Técnica (infraestructura) |
+| Google Fonts | IP al cargar fuentes | Caché del navegador | Tercero | No | Indirecto | Funcional |
+| Cloudflare (proxy) | IP, headers, logs de seguridad | Según Cloudflare | Tercero (infra) | **SÍ** (TLS/CDN) | SÍ (IP) | **Estrictamente necesaria (seguridad)** |
+
+### 6.2 Clasificación y obligación de autorización
+
+- **Estrictamente necesarias** (tokens de sesión, SW offline, Cloudflare): utilizables sin autorización por ser imprescindibles para seguridad/funcionamiento — deben **informarse**, no exigirse consentimiento.
+- **Funcionales** (tema, mute, device_id, autosave): informar; `device_id` y `autosave` tratan datos → inventario + minimización.
+- **Analíticas** (GA4): finalidad NO necesaria para el servicio → **requieren autorización previa, expresa e informada** (Ley 1581 arts. 9-10 + criterio SIC sobre cookies/análogos) y cláusula de transferencia (art. 26).
+- **Publicitarias/seguimiento**: **NINGUNA presente**.
+
+### 6.3 Política de cookies — determinación
+
+Con 0 cookies propias, el único mecanismo no esencial es GA4 (+ localStorage funcionales). **Si se mantiene GA4 → se requiere política de cookies** (inventario GA + análogos, finalidades, gestión de preferencias) como documento versionado. **Si GA4 se desactiva** (todo lo demás es necesario/funcional) → deja de ser exigible; basta documentar los mecanismos en la política v1.3. **Decisión de negocio pendiente.**
+
+### 6.4 Banner de cookies — evaluación
+
+Necesario **solo si se mantiene GA4**: Aceptar todas / Rechazar no esenciales / Configurar / enlace a la política; **simetría** (rechazar tan fácil como aceptar); **no cargar gtag antes del consentimiento**; preferencia modificable/revocable (enlace en footer); las necesarias siguen funcionando al rechazar. Sin GA4 → no banner; basta aviso informativo.
+
+## 7. REGISTRO Y AUDITORÍA DE CONSENTIMIENTOS DE COOKIES
+
+**Estado actual: NO se guarda ninguna decisión de cookies** (no existe banner ni registro). Especificación propuesta (extiende `consent_records` de §5):
+
+- `consent_type='cookies_pref'` con payload JSON `{categories: {analytics: granted|denied}, policy_version}`
+- `user_id` cuando autenticado; **visitor_key** (UUID aleatorio no identificativo en localStorage) cuando no exista cuenta
+- Fecha/hora (servidor + UTC), IP/UA con el mismo tratamiento probatorio (justificado, restringido, conservación ≤ 5 años)
+- Cambios posteriores y revocatorias: **filas nuevas** (append-only, nunca sobrescribir)
+- **Respeto real de preferencias**: `base.html` no renderiza gtag sin preferencia concedida. La aceptación de T&C o de datos **NO** sirve como consentimiento de cookies (manifestaciones separadas).
+- Minimización: no recopilar más datos que los necesarios para demostrar la decisión.
+
+## 8. OBLIGACIONES ADICIONALES DE PROTECCIÓN DE DATOS
+
+| Obligación | Estado verificado | Riesgo |
+|---|---|---|
+| Procedimiento consultas/reclamos (plazos art. 15: 10/15 días hábiles) | Canales definidos (delegado, PQRSF, SIC) pero **sin procedimiento interno con plazos/responsable** | 🟡 Medio |
+| Canales para ejercer derechos | PQRSF (Ley 1755) + email delegado ✓ parcial | 🟡 Medio |
+| Revocatoria y supresión | Sin flujo formal del derecho (existe borrado admin de operador) | 🟡 Medio |
+| Gestión de incidentes de seguridad | Sin plan escrito ni protocolo de notificación | 🟡 Medio |
+| Control de acceso a información personal | Roles granulares, bcrypt, revocación JWT, rate limiting ✓ | 🟢 Bajo |
+| Contratos con encargados (Zenvia, Google, Cloudflare, SMTP) | **Inexistentes** | 🔴 Alto |
+| Transmisiones/transferencias internacionales | Declaración genérica; no identifica Cloudflare/Google/Zenvia/unpkg por mecanismo | 🟠 Medio-Alto |
+| Conservación y eliminación | Criterios declarados; **sin retención/purga automatizada de logs ni borrado programado** | 🟡 Medio |
+| Clasificación de la información | Hecha en el inventario (§3): pública (landing), semiprivada/privada (operativa), sensible (RH/firma) | 🟢 Informativo |
+| Protección de datos de menores | Política lo promete; **sin validación técnica de edad ni autorización de representante** | 🟡 Medio |
+| **RNBD** | La obligación depende de la **naturaleza jurídica y los activos totales** (reglamento del RNBD: Decreto 886/2014, compilado en Decreto 1074/2015). **sic.gov.co no respondió durante la auditoría (2 intentos)** y los activos no son verificables desde el código → **PENDIENTE EXTERNO**: confirmar activos totales con el contador y consultar el umbral vigente a la SIC. Si no está obligada al registro, las demás obligaciones de la Ley 1581 siguen plenamente aplicables | 🟡 Pendiente |
+
+## 9. ANÁLISIS TÉCNICO DEL SISTEMA (respaldo funcional de lo documental)
+
+| Componente | Verificado | Hallazgo |
+|---|---|---|
+| Formulario de registro (4 pasos + submit) | ✓ index.html | 1 casilla (datos); validación solo cliente; autosave con sensibles |
+| Autenticación | ✓ JWT 30 min + refresh 7 días rotativo + sesión única (session_epoch) | Sólido |
+| Gestión de usuarios | ✓ roles base + roles de evento | Sólido |
+| Modelo de datos | ✓ | **Sin tablas de consentimiento** (H3) |
+| Versionamiento de documentos | ✗ | Política hardcodeada en template, sin versiones |
+| Rutas/páginas legales | ✓ | Solo `/politica-tratamiento-datos`; **no existe `/terminos`** |
+| Componentes de cookies | ✗ | Sin banner/gestión/preferencias |
+| Scripts externos | ✓ | htmx/Dexie/signature_pad (unpkg), Google Fonts, GA4 condicional |
+| Sistema de auditoría | ✓ AuditLog | register sin IP/UA; sin inmutabilidad/hash |
+| Permisos administrativos | ✓ | Falta panel/permiso de evidencias de consentimiento |
+| Eliminación/actualización de datos | ✓ parcial | Update de perfil ✓; delete de operador (archivos + desactivación) ✓; sin flujo de derechos |
+| **Validación backend de aceptaciones** | ✗ **confirmado** | Schema sin campos de consentimiento: una petición HTTP directa registra sin autorización (H2) |
+| Re-aceptación por cambios de documentos | ✗ | Criterio propuesto: exigir nueva aceptación solo ante versión nueva con cambios sustanciales (hash distinto), no por ediciones menores |
+
+<!-- CONT8 -->
+
+
+
 ---
 
-## 7. PLAN DE REMEDIACIÓN PROPUESTO (por fases, pendiente de aprobación)
+## 10. PLAN DE IMPLEMENTACIÓN POR FASES (estructura 1-7)
 
-**Fase 1 — Consentimiento verificable y evidencia probatoria (CRÍTICO)**
+| Fase | Contenido | Estado |
+|---|---|---|
+| **1. Auditoría legal y documental** | Documentos vs normativa, sin modificar | **COMPLETADA** (§1-3) |
+| **2. Auditoría técnica** | Registro, BD, consentimientos, scripts, cookies reales | **COMPLETADA** (§4-6, §9) |
+| **3. Diagnóstico y propuesta** | Matriz requisito/situación/obligación/riesgo/solución (§11) + prioridades | **COMPLETADA — pendiente APROBACIÓN** |
+| **4. Corrección de documentos legales** (tras aprobación) | T&C + política v1.3 + aviso de privacidad + política de cookies (si GA4 se mantiene). Datos reales del proyecto (razón social, NIT **parcial → confirmar completo**, dirección, delegado, email, teléfono); cero promesas que el software no cumpla | Pendiente |
+| **5. Implementación técnica** | Detalle en bloques 5.1-5.4 abajo (equivale a las F1-F4 del borrador previo) | Pendiente |
+| **6. Revisión de usuarios existentes** | **Sin marcar retroactivamente** aceptaciones que nunca ocurrieron: re-aceptación en el próximo login con los documentos vigentes; evidencias históricas (AuditLog) conservadas íntegras | Pendiente |
+| **7. Validación final** | Checklist del encargo: documentos accesibles · T&C disponible antes de aceptar · casillas separadas y desmarcadas · **backend valida** · evidencia por aceptación con versión exacta (hash) · sin sobrescribir · revocatorias registradas · cookies respetan preferencias · **sin scripts no esenciales pre-consentimiento** · historial consultable · evidencia exportable ante la autoridad · registro/auth/offline intactos | Pendiente |
+
+### Detalle de la Fase 5 — implementación técnica
+
+**Bloque 5.1 — Consentimiento verificable y evidencia probatoria (CRÍTICO)**
 1. Migración: tablas `legal_documents` + `consent_records` (estructura de sección 5).
 2. Seed: política v1.2 (hash SHA-256 del HTML publicado) como primer documento.
 3. `POST /api/auth/register`: rechaza (400) sin `consent: true` + registra
@@ -213,7 +306,7 @@ por el tag).
    (política vigente) antes de continuar — resuelve el stock histórico.
 5. Panel superadmin: consulta y export CSV (con hash de fila) de evidencias.
 
-**Fase 2 — Términos y Condiciones + documentos**
+**Bloque 5.2 — Términos y Condiciones + documentos**
 6. Redacción de T&C (uso de plataforma, cuentas, responsabilidades, vetos/sanciones,
    propiedad, modificaciones con aviso) + ruta pública + versión en `legal_documents`.
 7. Segunda casilla en el registro (`accept_terms`) con enlace; validación
@@ -224,13 +317,13 @@ por el tag).
    art. 15 (10/15 días), transferencias por mecanismo, reclasificación de la foto
    (no biométrica) o ajuste de texto, NIT completo.
 
-**Fase 3 — Cookies y terceros**
+**Bloque 5.3 — Cookies y terceros**
 10. Decisión de negocio: GA4 OFF o banner de cookies (aceptar/rechazar + política de
     cookies en documento versionado; no cargar gtag sin consentimiento).
 11. Self-hosting de htmx/Dexie/signature_pad y Google Fonts (elimina unpkg/Google
     como terceros de carga) — ya existe el pipeline de build para assets propios.
 
-**Fase 4 — Técnicos de datos**
+**Bloque 5.4 — Técnicos de datos**
 12. Validación de edad ≥ 15 en frontend y backend; flujo de autorización de
     representante legal para menores de 18 (documento + relación).
 13. `enroll_autosave`: TTL 7 días + no persistir tipo de sangre/contacto de
@@ -245,7 +338,9 @@ por el tag).
 - Ley 2300/2023: mantener mensajes por WhatsApp en carácter operativo (no publicitario)
   y respetar horarios si se llegan a usar mensajes comerciales.
 
-## 8. MATRIZ CONSOLIDADA DE HALLAZGOS
+## 11. MATRIZ CONSOLIDADA DE HALLAZGOS
+
+*(Las referencias de remediación de la matriz usan la numeración de bloques 5.x de la Fase 5.)*
 
 | # | Hallazgo | Norma incumplida/riesgo | Severidad | Remediación |
 |---|---|---|---|---|
