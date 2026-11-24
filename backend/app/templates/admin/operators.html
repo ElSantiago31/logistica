@@ -469,12 +469,20 @@
             setTimeout(() => document.getElementById('exportPassword').focus(), 50);
         }
         function closeExportModal(){ document.getElementById('exportModal').classList.add('hidden'); }
-        // Cerrar con Escape o clic en el fondo
-        document.addEventListener('keydown', e => {
-            if (e.key === 'Escape') closeExportModal();
-        });
-        document.getElementById('exportModal').addEventListener('click', e => {
-            if (e.target.id === 'exportModal') closeExportModal();
+        // [FIX CRÍTICO] #exportModal está definido DESPUÉS de este <script> en el
+        // template (markup del modal más abajo): al ejecutarse el script el
+        // elemento aún no existe → "null.addEventListener" mataba TODO el resto
+        // del script (loadOperators/loadPendingCount del arranque nunca corrían:
+        // página eterna en "Cargando..." y badge de pendientes en 0). Enlazar
+        // cuando el DOM termine de parsear.
+        document.addEventListener('DOMContentLoaded', () => {
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape') closeExportModal();
+            });
+            const _exportModal = document.getElementById('exportModal');
+            if (_exportModal) _exportModal.addEventListener('click', e => {
+                if (e.target.id === 'exportModal') closeExportModal();
+            });
         });
 
         function showExportProgress(){
