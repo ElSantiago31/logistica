@@ -239,11 +239,13 @@
         async function loadPendingCount() {
             try {
                 const r = await fetch('/api/operators/pending', { headers: getAuthHeaders() });
-                if (!r.ok) return;
+                // 401/403: sesión caducada o rol consulta (pestaña oculta) — silencioso
+                if (r.status === 401 || r.status === 403) return;
+                if (!r.ok) { console.warn('[pendientes] contador HTTP', r.status); return; }
                 const data = await r.json();
                 const badge = document.getElementById('pendingTabCount');
                 if (badge) badge.textContent = data.total || 0;
-            } catch(e) { /* silencioso */ }
+            } catch(e) { console.warn('[pendientes] contador falló:', e); }
         }
 
         async function loadPendingOperators() {
@@ -533,6 +535,15 @@
 
         loadOperators();
         loadPendingCount();
+        // [PENDIENTES] El contador del badge es una foto del momento de carga:
+        // sin esto, una pestaña del navegador abierta (o solicitudes que llegan
+        // después de cargar) muestran (0) hasta entrar a la pestaña. Refrescar
+        // cada 60s y al volver a enfocar la pestaña del navegador (solo roles
+        // que ven la pestaña).
+        if (!IS_CONSULTA_ROLE) {
+            setInterval(loadPendingCount, 60000);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPendingCount(); });
+        }
     </script>
 
     <!-- [APROBACIÓN] Modal: detalle completo de una solicitud pendiente (ITERACIÓN 6) -->
