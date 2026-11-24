@@ -10,6 +10,10 @@ en 443 y `proxy_pass` al backend, y la imagen era `nginx:alpine` flotante
 Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MITRE
 (cveawg.mitre.org/api/cve/CVE-2026-123007 y /CVE-2026-123633).
 
+> **VERIFICADO EN PRODUCCIÓN (2026-11-24):** `nginx version: nginx/1.30.7` tras
+> `pull` + `up -d nginx`; `/health` responde OK. CVEs remediados. Higiene
+> pendiente (opcional): pinear `certbot/certbot:latest` igual que nginx.
+
 ---
 
 # Implementation Plan — Optimización de carga de fotografías de operadores
