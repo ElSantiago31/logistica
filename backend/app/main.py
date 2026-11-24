@@ -16,6 +16,13 @@ from app.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.webp_static import WebPStaticFiles
 from app.database import get_db
+
+# [FOTOS-WEBP] Registrar MIME de .webp: la imagen python:3.11-slim no lo conoce
+# y StaticFiles lo serviría como text/plain (con X-Content-Type-Options: nosniff
+# el navegador BLOQUEA la imagen). En producción nginx sirve /static/photos/
+# directamente, esto cubre dev y cualquier path de fallback del backend.
+import mimetypes
+mimetypes.add_type("image/webp", ".webp")
 from app.dependencies.rate_limit import limiter
 from app.routers import auth as auth_router
 from app.routers import operators as operators_router

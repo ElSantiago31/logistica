@@ -284,6 +284,38 @@ optimizados (599→355KB completas, 286→167KB thumbs); migración diag −52%.
    throttle Slow 4G para móvil). Offline: descargar evento → DevTools Offline →
    recargar check-in → avatares visibles.
 
+### FASE 6 — Resultados medidos en producción (VPS, 2026-11-24)
+
+**ANTES (baseline 00:01Z)**: disco 99 jpg completas = 9.915KB (prom ~100KB, máx
+251KB) + 99 miniaturas = 953KB (prom 9,6KB). HTTP 20 miniaturas = 169KB, p50
+33,1ms / p95 46,8ms; cache-control solo el default de Cloudflare (max-age=14400),
+origen sin caché (regla nginx muerta confirmada).
+
+**Migración**: 61 operadores con foto → 122 .webp generados, 6.579KB → 3.082KB
+(**−54%**), 0 errores, re-ejecución 0 filas, .jpg originales intactos (los 38
+restantes son huérfanos sin fila en BD — no se tocan). Miniaturas migradas prom
+6,2KB; muestras webp 3,2–8,1KB vs jpg 6,0–12,2KB (−35…−45%).
+
+**DESPUÉS (post 00:14Z)**: HTTP p50 33,1 → 18,4ms; miniaturas .webp prom ~5,4KB
+vs 8,6KB jpg de las mismas fotos (−37…−43%). El ahorro dominante esperado está
+en visita repetida (SW stale-while-revalidate + caché navegador 7d) que el
+script no mide (mide primera descarga): verificar en DevTools Network recarga
+caliente → requests de imagen ≈ 0 red.
+
+**Incidente del deploy (resuelto con procedimiento)**: `git pull` cambia el
+inode de `nginx/nginx.conf` y el bind-mount de ARCHIVO del contenedor nginx
+sigue viendo el inode viejo → `nginx -s reload` recarga la config ANTIGUA y
+`/static/photos/` se proxeye al backend, que sirvió .webp como `text/plain`
+(python slim no registra el MIME; con nosniff el navegador bloquea la imagen).
+Fix aplicado: (a) `docker compose -f docker-compose.prod.yml restart nginx`
+(recrea el mount), (b) Purge Everything en Cloudflare ( URLs cacheadas 4h con
+cabeceras viejas), (c) `mimetypes.add_type("image/webp", ".webp")` en main.py
+(blindaje dev/fallback). Para futuros deploys: **restart nginx, no solo reload**.
+
 ### Pendientes
-- Ejecutar deploy + baseline/post en el VPS y registrar aquí los números reales.
-- Regresión visual post-deploy (listado/pendientes/detalle/check-in/dashboard).
+- Verificar tras restart+purge: curl con `content-type: image/webp` +
+  `cache-control: public, max-age=604800`; regresión visual (listado/
+  pendientes/detalle/check-in/dashboard), subir una foto nueva (debe salir .webp).
+- DevTools: recarga caliente de /admin/operators (requests imagen ≈ 0) y prueba
+  offline del check-in tras "Descargar datos offline" (avatares visibles sin red).
+- Próximo deploy: incluir el commit del MIME (rebuild backend).
