@@ -312,10 +312,18 @@ Fix aplicado: (a) `docker compose -f docker-compose.prod.yml restart nginx`
 cabeceras viejas), (c) `mimetypes.add_type("image/webp", ".webp")` en main.py
 (blindaje dev/fallback). Para futuros deploys: **restart nginx, no solo reload**.
 
-### Pendientes
-- Verificar tras restart+purge: curl con `content-type: image/webp` +
-  `cache-control: public, max-age=604800`; regresión visual (listado/
-  pendientes/detalle/check-in/dashboard), subir una foto nueva (debe salir .webp).
-- DevTools: recarga caliente de /admin/operators (requests imagen ≈ 0) y prueba
-  offline del check-in tras "Descargar datos offline" (avatares visibles sin red).
-- Próximo deploy: incluir el commit del MIME (rebuild backend).
+### FASE 6 — VERIFICACIÓN FINAL (2026-11-24, tras restart nginx + purge CF)
+curl de control: `content-type: image/webp` ✓ · `cache-control: public, max-age=604800` ✓
+· `cf-cache-status: MISS→HIT` ✓. nginx sirve /static/photos/ directo del volumen
+photo_data con caché 7d; backend queda solo para uploads. **FEATURE COMPLETA.**
+
+Lección de deploy registrada: con bind-mount de ARCHIVO (nginx.conf), tras
+`git pull` hay que hacer `restart` del contenedor nginx (el reload lee el inode
+viejo). El commit del MIME (f2e3e7f) entra con el próximo rebuild del backend.
+
+### Verificación pendiente en navegador (usuario)
+- Ctrl+F5 en /admin/operators: fotos visibles; DevTools → Application → Service
+  Workers: "ayc-v3"; recarga caliente → requests de imagen ≈ 0 red.
+- Detalle de operador (avatar + lightbox), pendientes, check-in online.
+- Check-in: "Descargar datos offline" → DevTools Offline → recargar → avatares.
+- Subir foto nueva → queda .webp con sufijo único.
