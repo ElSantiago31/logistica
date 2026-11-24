@@ -56,7 +56,12 @@ services:
       - internal
 
   nginx:
-    image: nginx:alpine
+    # [CVE-2026-123007 / CVE-2026-123633] ngx_http_v2_module: heap overflow y
+    # use-after-free con HTTP/2 + proxy (DoS / posible ejecución de código).
+    # Parcheado en 1.30.7 (estable) y 1.31.9 (mainline). Pinario explícito:
+    # un tag flotante (nginx:alpine) NO se re-descarga con up/build y puede
+    # quedar años con la versión vulnerable.
+    image: nginx:1.30.7-alpine
     container_name: logistica_nginx
     restart: unless-stopped
     ports:

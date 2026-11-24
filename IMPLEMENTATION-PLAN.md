@@ -1,3 +1,17 @@
+## SEGURIDAD — CVEs nginx HTTP/2 (2026-11-24)
+
+**CVE-2026-123007** y **CVE-2026-123633** (F5, publicados 2026-11-18): fallas en
+`ngx_http_v2_module` (heap buffer overflow por flow control window / use-after-free
+con HTTP/2 + proxy al backend y worker_connections bajo). DoS y posible ejecución
+de código si ASLR está desactivado. **Nos afectaba**: nginx.conf usa `http2 on;`
+en 443 y `proxy_pass` al backend, y la imagen era `nginx:alpine` flotante
+(pre-parche, nunca re-descargada). Fix: pin `nginx:1.30.7-alpine`
+(docker-compose.prod.yml) + `docker compose pull nginx && up -d nginx` en VPS.
+Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MITRE
+(cveawg.mitre.org/api/cve/CVE-2026-123007 y /CVE-2026-123633).
+
+---
+
 # Implementation Plan — Optimización de carga de fotografías de operadores
 
 > **Decisión del usuario (Fase 2):** las fotos de perfil deben guardarse en **WebP**
