@@ -238,7 +238,9 @@
 
         async function loadPendingCount() {
             try {
-                const r = await fetch('/api/operators/pending', { headers: getAuthHeaders() });
+                // Endpoint liviano (solo COUNT) — se consulta al cargar y cada 60s;
+                // el listado completo solo cuando se entra a la pestaña.
+                const r = await fetch('/api/operators/pending/count', { headers: getAuthHeaders() });
                 // 401/403: sesión caducada o rol consulta (pestaña oculta) — silencioso
                 if (r.status === 401 || r.status === 403) return;
                 if (!r.ok) { console.warn('[pendientes] contador HTTP', r.status); return; }

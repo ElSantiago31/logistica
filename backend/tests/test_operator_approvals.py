@@ -302,3 +302,29 @@ async def test_pending_returns_full_registration_profile(db, client, approvals_e
     assert item["referrer_name"] == "Test opok.ap"
     # Metadatos de la solicitud
     assert item["created_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_pending_count_endpoint_matches_full_listing(client: AsyncClient, db: AsyncSession):
+    """[BADGE] /pending/count: contador liviano (solo COUNT), mismos permisos."""
+    hx = uuid.uuid4().hex[:6]
+    admin = await _create_user(db, f"cntadmin{hx}@test.com", f"91{hx}", user_type="admin")
+    pend = await _create_user(db, f"cntpend{hx}@test.com", f"92{hx}",
+                              user_type="operator", is_approved=False)
+    await _create_operator(db, pend.id)
+    await db.commit()
+
+    headers = {"Authorization": f"Bearer {_token_for(admin)}"}
+    r = await client.get("/api/operators/pending/count", headers=headers)
+    assert r.status_code == 200
+    # Consistencia con el listado completo (la BD de test puede traer restos
+    # de otros tests: lo que importa es que ambos calculen lo mismo)
+    rfull = await client.get("/api/operators/pending", headers=headers)
+    assert rfull.status_code == 200
+    assert r.json()["total"] == rfull.json()["total"]
+    assert r.json()["total"] >= 1
+
+    # Mismo permiso que /pending: un operador no puede ver el contador
+    r403 = await client.get("/api/operators/pending/count",
+                            headers={"Authorization": f"Bearer {_token_for(pend)}"})
+    assert r403.status_code == 403

@@ -372,6 +372,31 @@ async def list_pending_approvals(
     return {"items": items, "total": len(items)}
 
 
+@router.get("/pending/count")
+async def count_pending_approvals(
+    current_user: User = Depends(require_superadmin_or_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Contador liviano de pendientes para el badge de la pestaña.
+
+    Solo un COUNT en BD (sin perfiles/documentos): la página de operadores lo
+    consulta al cargar y cada 60s — traer el listado completo para un número
+    era desperdicio. Misma regla de permisos que /pending.
+    """
+    from sqlalchemy import func
+
+    result = await db.execute(
+        select(func.count())
+        .select_from(User)
+        .where(
+            User.is_approved == False,  # noqa: E712
+            User.is_active == True,  # noqa: E712
+            User.user_type == "operator",
+        )
+    )
+    return {"total": result.scalar() or 0}
+
+
 @router.post("/{user_id}/approve")
 async def approve_operator(
     user_id: uuid.UUID,
