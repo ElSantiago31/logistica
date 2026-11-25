@@ -46,7 +46,11 @@ Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MIT
   RNBD pendiente (sic.gov.co caído durante la auditoría; confirmar activos).
 
 ## Decisiones pendientes del usuario
-1. GA4: **desactivar** (vía .env, cierra H4) **o mantener + banner/consentimiento** (Bloque 5.3).
+1. **GA4: DECIDIDO (2026-11-24) DESACTIVAR** — no se usan las estadísticas. Pendiente:
+   ejecutar en VPS (`sed -i 's/^GA_MEASUREMENT_ID=.*/GA_MEASUREMENT_ID=/' .env` +
+   `docker compose -f docker-compose.prod.yml up -d backend`) y verificar
+   `curl -s https://ayceventos.com.co | grep -c googletagmanager` = 0. Con esto H4
+   queda cerrado y el banner/política de cookies dejan de ser necesarios.
 2. Aprobar el plan de Fases 4-7 para comenzar corrección de documentos e implementación.
 3. Externo: NIT completo, activos totales (RNBD), abogado para validar textos finales.
 

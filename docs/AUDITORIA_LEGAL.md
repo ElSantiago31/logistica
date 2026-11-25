@@ -227,6 +227,13 @@ por el tag).
 
 Con 0 cookies propias, el único mecanismo no esencial es GA4 (+ localStorage funcionales). **Si se mantiene GA4 → se requiere política de cookies** (inventario GA + análogos, finalidades, gestión de preferencias) como documento versionado. **Si GA4 se desactiva** (todo lo demás es necesario/funcional) → deja de ser exigible; basta documentar los mecanismos en la política v1.3. **Decisión de negocio pendiente.**
 
+> **DECISIÓN DEL RESPONSABLE (2026-11-24): NO se usan las estadísticas → DESACTIVAR
+> GA4** (vaciar `GA_MEASUREMENT_ID` en el `.env` del VPS + `up -d backend`). Con GA4
+> OFF: no hay cookies de terceros ni analítica → **la política de cookies y el banner
+> NO son exigibles**; los mecanismos restantes (sesión/offline/funcionales) se
+> documentan en la política v1.3. Verificación: `curl -s https://ayceventos.com.co |
+> grep -c googletagmanager` → debe dar 0.
+
 ### 6.4 Banner de cookies — evaluación
 
 Necesario **solo si se mantiene GA4**: Aceptar todas / Rechazar no esenciales / Configurar / enlace a la política; **simetría** (rechazar tan fácil como aceptar); **no cargar gtag antes del consentimiento**; preferencia modificable/revocable (enlace en footer); las necesarias siguen funcionando al rechazar. Sin GA4 → no banner; basta aviso informativo.
@@ -318,8 +325,16 @@ Necesario **solo si se mantiene GA4**: Aceptar todas / Rechazar no esenciales / 
    (no biométrica) o ajuste de texto, NIT completo.
 
 **Bloque 5.3 — Cookies y terceros**
-10. Decisión de negocio: GA4 OFF o banner de cookies (aceptar/rechazar + política de
-    cookies en documento versionado; no cargar gtag sin consentimiento).
+
+> **ACTUALIZADO por decisión del 2026-11-24 (GA4 OFF):** el banner de consentimiento
+> y la política de cookies **ya no son necesarios** (no queda ningún mecanismo no
+> esencial). Queda como higiene opcional el ítem de self-hosting. Si en el futuro se
+> reactiva analítica o publicidad, se debe implementar el mecanismo completo
+> (banner simétrico + política versionada + carga condicionada + registro de
+> preferencias).
+
+10. ~~Decisión de negocio: GA4 OFF o banner~~ **DECIDIDO: GA4 OFF** (aplicar en VPS;
+    el código ya lo soporta: `GA_MEASUREMENT_ID` vacío → el tag no se emite).
 11. Self-hosting de htmx/Dexie/signature_pad y Google Fonts (elimina unpkg/Google
     como terceros de carga) — ya existe el pipeline de build para assets propios.
 
@@ -347,7 +362,7 @@ Necesario **solo si se mantiene GA4**: Aceptar todas / Rechazar no esenciales / 
 | H1 | No existe documento de Términos y Condiciones | Ley 1480 (aplic. condicional), buenas prácticas contractuales | 🔴 | Fase 2.6-2.7 |
 | H2 | Consentimiento de datos validado solo en el cliente; API acepta registros sin autorización | Ley 1581 art. 9-10 (autorización previa, expresa, informada) | 🔴 | Fase 1.3 |
 | H3 | No existe registro probatorio de aceptaciones (ni versión, ni fecha, ni IP/UA) | Ley 1581 art. 26-d Decreto 1377 (prueba); Ley 527 (valor probatorio) | 🔴 | Fase 1 completa |
-| H4 | GA4 activo sin consentimiento y sin política de cookies | Ley 1581 art. 9-10 + criterio SIC cookies; art. 26 (transferencia) | 🔴 | Fase 3.10 (o GA4 OFF ya) |
+| H4 | GA4 activo sin consentimiento y sin política de cookies | Ley 1581 art. 9-10 + criterio SIC cookies; art. 26 (transferencia) | 🔴 | **Decisión 2026-11-24: DESACTIVAR GA4** (no se usan las estadísticas) — vaciar `GA_MEASUREMENT_ID` en el VPS + `up -d backend` + verificar curl = 0. Cierra el hallazgo |
 | H5 | Encargados no declarados: Zenvia (Brasil), Google Analytics/Fonts, SMTP | Decreto 1377 art. 10-11; Ley 1581 art. 26 | 🟡 | Fase 2.9 |
 | H6 | Tratamiento de datos sensibles (tipo de sangre obligatorio) con aviso genérico en la captura | Ley 1581 art. 5-6-9 (autorización expresa para sensibles) | 🟡 | Fase 2.8 |
 | H7 | Política promete 15+ y representante legal para menores — no implementado | Ley 1098 art. 113; Ley 1581 art. 7 | 🟡 | Fase 4.12 |
