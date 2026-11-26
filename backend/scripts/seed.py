@@ -43,6 +43,7 @@ ROLES = [
     ("Operador de Montaje", "montaje", "Montaje y desmontaje de infraestructura", None, 3, "Montaje", False),
     ("Operador de Aseo", "aseo", "Limpieza y mantenimiento del evento", None, 3, "Aseo", False),
     ("Universitario", "universitario", "Personal universitario cercanos a artistas", None, 3, "Seguridad", False),
+    ("Productor de Campo", "productor_campo", "Producción y apoyo operativo en campo durante el evento", None, 3, "Producción", False),
     # Nivel 3 — Roles event-only nuevos (reportan al Coordinador General)
     ("Coordinadores Externos", "coordinadores_externos", "Coordinación externa (reporta al Coordinador General)", None, 3, "Externa", True),
     ("Brigadista Externo", "brigadista_externo", "Brigada de emergencias externa (reporta al Coordinador General)", None, 3, "Externa", True),
