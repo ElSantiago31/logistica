@@ -376,6 +376,9 @@ class TestReferralsAPI:
             "id_document_front_data": _DUMMY_DOC,
             "id_document_back_data": _DUMMY_DOC,
             "referral_code": "AC-INVA-0000",
+            # [LEGAL] banderas de consentimiento requeridas por el backend
+            "accept_terms": True,
+            "accept_data_treatment": True,
         }
         r = await sa_client.post("/api/auth/register", json=payload)
         assert r.status_code == 400, "codigo invalido debe rechazar fail-fast"

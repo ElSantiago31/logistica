@@ -13,6 +13,12 @@ from app.models.users import User
 from app.models.operators import Operator
 from app.models.roles import Role
 from app.models.audit import AuditLog
+from app.services.consents import (
+    client_ip,
+    pending_consent_types,
+    record_register_consents,
+    user_agent,
+)
 from app.models.blocked_document import BlockedDocument
 from app.models.password_reset import PasswordResetToken
 from app.schemas.auth import (
@@ -42,7 +48,7 @@ from app.dependencies.rate_limit import limiter
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
-def _build_login_response(user: User) -> LoginResponse:
+def _build_login_response(user: User, legal_pending: list | None = None) -> LoginResponse:
     """Build a LoginResponse with tokens and user data."""
     role_name = user.role.name if user.role else None
     access = create_access_token(user.id, user.email, user.user_type, role_name, session_epoch=user.session_epoch or 0)
@@ -61,6 +67,7 @@ def _build_login_response(user: User) -> LoginResponse:
             user_type=user.user_type,
             role_name=role_name,
         ),
+        legal_pending=legal_pending or [],
     )
 
 
@@ -115,13 +122,32 @@ async def login(request: Request, body: LoginRequest = None, db: AsyncSession = 
     db.add(audit)
     await db.commit()
 
-    return _build_login_response(user)
+    # [LEGAL] Pendientes del usuario: T&C/política sin aceptación de la versión
+    # activa (usuarios registrados antes del sistema de evidencias).
+    legal_pending = await pending_consent_types(db, user.id)
+
+    return _build_login_response(user, legal_pending)
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("3/minute")
 async def register_operator(request: Request, body: OperatorRegisterRequest = None, db: AsyncSession = Depends(get_db)):
     """Public registration for operators (from landing page)."""
+    # [LEGAL] Consentimientos validados EN EL SERVIDOR (H2): una petición HTTP
+    # directa sin las aceptaciones explícitas se rechaza — no basta el JS del
+    # formulario. La evidencia se registra abajo (record_register_consents).
+    if not body:
+        raise HTTPException(status_code=400, detail="Cuerpo de la solicitud requerido")
+    if not body.accept_data_treatment:
+        raise HTTPException(
+            status_code=400,
+            detail="Debes autorizar el tratamiento de tus datos personales (Ley 1581 de 2012) para registrarte",
+        )
+    if not body.accept_terms:
+        raise HTTPException(
+            status_code=400,
+            detail="Debes aceptar los Términos y Condiciones de la plataforma para registrarte",
+        )
     # Check if email already exists (only active users)
     existing = await db.execute(
         select(User).where(User.email == body.email, User.is_active == True)
@@ -317,8 +343,15 @@ async def register_operator(request: Request, body: OperatorRegisterRequest = No
           resource_type="user",
         resource_id=user.id,
         details=f"Operador registrado: {body.email}",
+        ip_address=client_ip(request),
+        user_agent=user_agent(request),
     )
     db.add(audit)
+
+    # [LEGAL] Evidencia probatoria: aceptación de T&C + autorización de datos
+    # con versión/hash del documento, IP, user-agent y hora servidor+UTC.
+    # commit=False: misma transacción del registro (todo o nada).
+    await record_register_consents(db, user=user, request=request)
 
     # Referido (opcional): crear relación referido→referente en la MISMA
     # transacción (commit=False). Si falla, no queda nada a medias.

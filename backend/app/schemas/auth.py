@@ -18,6 +18,9 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: "UserBrief"
+    # [LEGAL] Documentos pendientes de aceptación (usuarios existentes): la UI
+    # redirige a la pantalla de re-aceptación cuando no está vacía.
+    legal_pending: list[str] = []
 
 
 class UserBrief(BaseModel):
@@ -93,6 +96,14 @@ class OperatorRegisterRequest(BaseModel):
     # Cédula obligatoria — fotos frente y dorso (data URL de imagen)
     id_document_front_data: str = Field(..., min_length=100, description="Foto de la cédula (frente) en base64 (data URL)")
     id_document_back_data: str = Field(..., min_length=100, description="Foto de la cédula (dorso) en base64 (data URL)")
+    # [LEGAL] Consentimientos exigidos EN EL BACKEND (H2 de la auditoría): una
+    # petición directa sin estas banderas explícitas es rechazada con 400.
+    accept_data_treatment: bool = Field(
+        False, description="Autorización previa, expresa e informada (Ley 1581 art. 9-10)"
+    )
+    accept_terms: bool = Field(
+        False, description="Aceptación de los Términos y Condiciones de la plataforma"
+    )
     eps_id: Optional[uuid.UUID] = None
     pension_fund_id: Optional[uuid.UUID] = None
     birth_date: Optional[date] = None

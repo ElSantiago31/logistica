@@ -38,6 +38,7 @@ from app.routers import content as content_router
 from app.routers import pqrsf as pqrsf_router
 from app.routers import seo as seo_router
 from app.routers import referrals as referrals_router
+from app.routers import legal as legal_router
 from app.routers import monitoring as monitoring_router
 from app.websockets import router as ws_router
 
@@ -95,6 +96,7 @@ app.include_router(monitoring_router.page_router)
 app.include_router(referrals_router.router)
 app.include_router(referrals_router.page_router)
 app.include_router(ws_router.router)
+app.include_router(legal_router.router)
 
 # Templates Jinja2
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
@@ -205,6 +207,18 @@ async def enrollment_page(request: Request):
 async def data_treatment_policy(request: Request):
     """Pública: Política de tratamiento de datos personales (Ley 1581 de 2012)."""
     return templates.TemplateResponse("landing/politica_datos.html", {"request": request})
+
+
+@app.get("/terminos", response_class=HTMLResponse)
+async def terms_and_conditions(request: Request):
+    """Pública: Términos y Condiciones de la plataforma."""
+    return templates.TemplateResponse("landing/terminos.html", {"request": request})
+
+
+@app.get("/aviso-privacidad", response_class=HTMLResponse)
+async def privacy_notice(request: Request):
+    """Pública: Aviso de privacidad para el momento de la captura (D.1377 art. 14)."""
+    return templates.TemplateResponse("landing/aviso_privacidad.html", {"request": request})
 
 
 @app.get("/enrolamiento/success", response_class=HTMLResponse)

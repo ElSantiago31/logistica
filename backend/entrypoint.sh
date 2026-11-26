@@ -30,6 +30,9 @@ done
 echo "=== Running Alembic migrations ==="
 alembic upgrade head
 
+echo "=== Syncing legal documents (versiones + hash) ==="
+python -m scripts.sync_legal_documents || echo "Legal docs sync skipped"
+
 echo "=== Running initial seed ==="
 python -m scripts.seed || echo "Seed skipped (may already exist)"
 

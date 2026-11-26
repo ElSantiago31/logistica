@@ -564,11 +564,21 @@
 
             <div id="summary" class="bg-gray-50 rounded-lg p-4 space-y-2 text-sm"></div>
 
-            <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
+                <!-- [LEGAL] Casilla 1: Términos y Condiciones (aceptación contractual,
+                     independiente de la autorización de datos) -->
+                <label class="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" id="accept_terms" class="mt-1 rounded text-primary-600 focus:ring-primary-500">
+                    <span class="text-sm text-gray-700">
+                        <strong>Acepto los Términos y Condiciones de Uso</strong> de la plataforma (<a href="/terminos" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">leer documento</a>), que rigen mi registro, el uso de la cuenta y la vinculación a eventos.
+                    </span>
+                </label>
+                <!-- [LEGAL] Casilla 2: autorización de tratamiento de datos (Ley 1581),
+                     con aviso de privacidad del momento de la captura (D.1377 art. 14) -->
                 <label class="flex items-start gap-3 cursor-pointer">
                     <input type="checkbox" id="accept_data_treatment" class="mt-1 rounded text-primary-600 focus:ring-primary-500">
                     <span class="text-sm text-gray-700">
-                        <strong>Autorizo el tratamiento de mis datos personales</strong> de conformidad con la <a href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">Ley 1581 de 2012 (Ley de Protección de Datos Personales)</a> y la <a href="/politica-tratamiento-datos" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">Política de Tratamiento de Datos Personales de la empresa</a>, para fines de vinculación laboral y gestión de eventos.
+                        <strong>Autorizo el tratamiento de mis datos personales</strong> —incluidos datos sensibles (tipo de sangre y firma), fotografía y documentos de identidad— de conformidad con la <a href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">Ley 1581 de 2012</a>, el <a href="/aviso-privacidad" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">Aviso de Privacidad</a> y la <a href="/politica-tratamiento-datos" target="_blank" rel="noopener noreferrer" style="color:#cf9b62;text-decoration:underline;">Política de Tratamiento de Datos Personales de la empresa</a>, para fines de vinculación laboral y gestión de eventos. Autorizo igualmente el envío de mensajes operativos por WhatsApp/correo. Conozco mis derechos (conocer, actualizar, rectificar, revocar y suprimir) y los canales para ejercerlos.
                     </span>
                 </label>
             </div>
@@ -774,6 +784,12 @@ function showToast(message, type = 'error') {
 async function submitForm() {
     if (!validateStep1()) { goToStep(1); return; }
 
+    // [LEGAL] Ambas aceptaciones se validan aquí Y en el backend (que rechaza
+    // peticiones directas sin las banderas explícitas).
+    if (!document.getElementById('accept_terms').checked) {
+        showToast('Debes aceptar los Términos y Condiciones para registrarte', 'error');
+        return;
+    }
     // Validate data treatment acceptance
     if (!document.getElementById('accept_data_treatment').checked) {
         showToast('Debes aceptar el tratamiento de datos personales para registrarte', 'error');
@@ -831,6 +847,9 @@ async function submitForm() {
         rut_data: window._operatorRutData || undefined,
         id_document_front_data: window._operatorIdFrontData || undefined,
         id_document_back_data: window._operatorIdBackData || undefined,
+        // [LEGAL] consentimientos explícitos — el backend los exige (400 sin ellos)
+        accept_terms: document.getElementById('accept_terms').checked,
+        accept_data_treatment: document.getElementById('accept_data_treatment').checked,
     };
 
     // Collect selected experience roles

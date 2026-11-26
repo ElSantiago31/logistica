@@ -1,0 +1,37 @@
+<!-- legal-doc: notice|version: 1.0 -->
+{% extends "base.html" %}
+{% block title %}Aviso de Privacidad{% endblock %}
+{% block head %}
+<style>
+  body{background:#050505!important;color:#d4b896!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .policy-container{position:relative;z-index:1;max-width:700px;margin:0 auto;padding:2rem 1rem 4rem}
+  .policy-card{background:rgba(10,10,10,0.92);border:1px solid rgba(207,155,98,0.25);border-radius:12px;padding:2rem;box-shadow:0 0 40px rgba(207,155,98,0.08)}
+  .policy-card h1{color:#cf9b62!important;font-size:1.4rem;font-weight:700;margin-bottom:0.75rem}
+  .policy-card p,.policy-card ul{color:#d4b896!important;line-height:1.65;margin-bottom:0.75rem;padding-left:1.2rem}
+  .policy-card p{padding-left:0}
+  .policy-card li{margin-bottom:0.35rem;font-size:0.92rem}
+  .policy-card strong{color:#cf9b62}
+  .back-link{display:inline-block;margin-bottom:1.25rem;color:#cf9b62;text-decoration:none;font-size:0.9rem}
+  .back-link:hover{text-decoration:underline}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="policy-container">
+    <a href="/enrolamiento" class="back-link">← Volver al registro</a>
+    <div class="policy-card">
+        <h1>🔔 Aviso de Privacidad</h1>
+        <p><strong>Responsable:</strong> A&C Logística y Producción de Eventos · NIT 900.227.354 · KR 59 D # 131-72, Bogotá D.C. · <strong>Delegado de Protección de Datos:</strong> protecciondatos@ayceventos.com.co · (601) 6438375.</p>
+
+        <p><strong>Qué datos recogemos en el registro:</strong> identificación (documento, nombres, fecha de nacimiento), contacto (correo, teléfono, WhatsApp, dirección), seguridad social (EPS, fondo de pensión), perfil laboral (experiencia, tallas, educación), fotografía, imágenes de su cédula y RUT.</p>
+
+        <p><strong>Finalidad:</strong> (i) gestionar su vinculación y participación como personal de apoyo en eventos (credenciales, asignaciones, asistencia y pagos); (ii) verificar su identidad y documentación; (iii) contactarlo por los canales indicados para fines operativos de esos eventos. <strong>No usamos sus datos para publicidad.</strong></p>
+
+        <p><strong>Datos sensibles:</strong> se solicita el <strong>tipo de sangre</strong> (finalidad: atención de emergencias en eventos) y se digitaliza la <strong>firma</strong> (soporte de nómina). Su autorización es libre y puede otorgarse o retirarse sin consecuencia alguna en la prestación de otros servicios; el tipo de sangre es opcional para efectos de esta autorización, pero requerido por políticas internas de seguridad — si no desea autorizar su tratamiento, escriba al Delegado.</p>
+
+        <p><strong>Sus derechos</strong> (Ley 1581 de 2012): conocer, actualizar y rectificar sus datos; solicitar prueba de la autorización; revocarla; y solicitar la supresión cuando no exista deber legal de conservación. Puede ejercerlos en el correo del Delegado (respuestas en máximo 10 días hábiles) y presentar quejas ante la <a href="https://www.sic.gov.co" target="_blank" rel="noopener" style="color:#cf9b62;text-decoration:underline;">Superintendencia de Industria y Comercio</a>.</p>
+
+        <p>El detalle completo de finalidades, encargados, transferencias y conservación está en la <a href="/politica-tratamiento-datos" style="color:#cf9b62;text-decoration:underline;">Política de Tratamiento de Datos Personales</a>. Al marcar la casilla de autorización en el formulario usted otorga una autorización <strong>previa, expresa e informada</strong>; la aceptación queda registrada con fecha y versión del documento.</p>
+    </div>
+</div>
+{% endblock %}
