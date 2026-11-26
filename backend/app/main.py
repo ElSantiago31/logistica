@@ -221,6 +221,12 @@ async def privacy_notice(request: Request):
     return templates.TemplateResponse("landing/aviso_privacidad.html", {"request": request})
 
 
+@app.get("/requisitos-legales", response_class=HTMLResponse)
+async def legal_requirements(request: Request):
+    """Re-aceptación de T&C/Política para usuarios existentes (Fase 6)."""
+    return templates.TemplateResponse("landing/requisitos_legales.html", {"request": request})
+
+
 @app.get("/enrolamiento/success", response_class=HTMLResponse)
 async def enrollment_success(request: Request):
     return templates.TemplateResponse("landing/success.html", {"request": request})

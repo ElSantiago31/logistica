@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Actualización de documentos legales{% endblock %}
+{% block head %}
+<style>
+  body{background:#050505!important;color:#d4b896!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:1rem}
+  .card{background:rgba(10,10,10,0.95);border:1px solid rgba(207,155,98,0.3);border-radius:14px;max-width:560px;width:100%;padding:2.2rem;box-shadow:0 0 50px rgba(207,155,98,0.1)}
+  .card h1{color:#cf9b62;font-size:1.35rem;font-weight:700;margin:0 0 0.6rem}
+  .card p{color:#d4b896;line-height:1.6;font-size:0.92rem;margin:0 0 1.2rem}
+  .doc{border:1px solid rgba(207,155,98,0.25);border-radius:10px;padding:0.9rem 1rem;margin-bottom:0.8rem}
+  .doc label{display:flex;gap:0.7rem;align-items:flex-start;cursor:pointer}
+  .doc input{margin-top:0.2rem;accent-color:#cf9b62}
+  .doc span{font-size:0.88rem;color:#d4b896;line-height:1.5}
+  .doc a{color:#cf9b62;text-decoration:underline}
+  button{width:100%;background:#cf9b62;color:#0a0a0a;border:none;border-radius:10px;padding:0.9rem;font-weight:700;font-size:0.95rem;cursor:pointer;margin-top:0.6rem}
+  button:disabled{opacity:0.4;cursor:not-allowed}
+  .logout{display:block;text-align:center;margin-top:1rem;color:#976e41;font-size:0.82rem;text-decoration:none}
+  .err{color:#e57373;font-size:0.85rem;margin-top:0.6rem;display:none}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>📜 Actualización de documentos legales</h1>
+    <p id="intro">Para continuar usando la plataforma necesitas aceptar los documentos vigentes. Tu aceptación quedará registrada con fecha y versión.</p>
+    <div id="docs"></div>
+    <p class="err" id="err"></p>
+    <button id="btn" disabled>Continuar</button>
+    <a class="logout" href="/enrolamiento/login" onclick="localStorage.clear()">No acepto — cerrar sesión</a>
+</div>
+<script>
+(function () {
+  const token = localStorage.getItem('access_token');
+  if (!token) { window.location.href = '/enrolamiento/login'; return; }
+  const params = new URLSearchParams(window.location.search);
+  let next = params.get('next') || '';
+  if (!next.startsWith('/') || next.startsWith('//')) next = '/enrolamiento/perfil';
+
+  const LABELS = {
+    terms: 'He leído y acepto los <a href="/terminos" target="_blank" rel="noopener">Términos y Condiciones</a> vigentes.',
+    privacy: 'Autorizo el tratamiento de mis datos personales conforme al <a href="/aviso-privacidad" target="_blank" rel="noopener">Aviso de Privacidad</a> y la <a href="/politica-tratamiento-datos" target="_blank" rel="noopener">Política de Tratamiento</a> vigentes (Ley 1581 de 2012).'
+  };
+  const ADMIN_HOME = { web_admin: '/admin/contenido', checkin: '/staff', gerencia: '/gerencia', consulta: '/admin/operators' };
+
+  fetch('/api/legal/consents/status', { headers: { 'Authorization': 'Bearer ' + token } })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(st => {
+      const pending = (st.pending || []).filter(t => LABELS[t]);
+      if (!pending.length) { window.location.href = next; return; }
+      // Si no vino ?next (login directo a esta página), derivar por rol
+      if (!params.get('next')) {
+        try { const u = JSON.parse(localStorage.getItem('user') || '{}'); next = ADMIN_HOME[u.user_type] || '/admin'; } catch (e) {}
+      }
+      const box = document.getElementById('docs');
+      pending.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'doc';
+        div.innerHTML = '<label><input type="checkbox" data-doc="' + t + '"><span>' + LABELS[t] + '</span></label>';
+        box.appendChild(div);
+      });
+      const btn = document.getElementById('btn');
+      const checks = () => Array.from(box.querySelectorAll('input[type="checkbox"]'));
+      box.addEventListener('change', () => {
+        btn.disabled = !checks().every(c => c.checked);
+      });
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = 'Registrando…';
+        try {
+          const r = await fetch('/api/legal/consents', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ accepted: checks().map(c => c.dataset.doc), origin: 're_accept' })
+          });
+          if (r.ok) { window.location.href = next; return; }
+          const e = document.getElementById('err');
+          e.style.display = 'block';
+          e.textContent = (await r.json().catch(() => ({}))).detail || 'No fue posible registrar la aceptación.';
+          btn.disabled = false; btn.textContent = 'Continuar';
+        } catch (_) {
+          const e = document.getElementById('err');
+          e.style.display = 'block'; e.textContent = 'Error de conexión.';
+          btn.disabled = false; btn.textContent = 'Continuar';
+        }
+      });
+    })
+    .catch(status => {
+      if (status === 401) { localStorage.clear(); window.location.href = '/enrolamiento/login'; return; }
+      const e = document.getElementById('err');
+      e.style.display = 'block'; e.textContent = 'No fue posible verificar tus documentos. Recarga e intenta de nuevo.';
+    });
+})();
+</script>
+{% endblock %}

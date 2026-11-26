@@ -184,6 +184,11 @@
                     } else if (userType === 'operator') {
                         redirectUrl = '/enrolamiento/perfil';
                     }
+                    // [LEGAL] Pendientes de aceptación → pantalla de re-aceptación
+                    // (Fase 6); al aceptar continúa a su destino original.
+                    if (data.legal_pending && data.legal_pending.length) {
+                        redirectUrl = '/requisitos-legales?next=' + encodeURIComponent(redirectUrl);
+                    }
                     setTimeout(() => { window.location.href = redirectUrl; }, 500);
                 } else {
                     showToast(data.detail || 'Error al iniciar sesión', 'error');

@@ -28,13 +28,16 @@ Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MIT
 
 | Fase | Estado |
 |---|---|
-| 1. Auditoría legal y documental | COMPLETADA (sin modificar documentos) |
-| 2. Auditoría técnica | COMPLETADA (registro/BD/consentimientos/scripts/cookies reales) |
-| 3. Diagnóstico y propuesta | COMPLETADA — **ESPERANDO APROBACIÓN DEL USUARIO** |
-| 4. Corrección de documentos legales | Pendiente de aprobación |
-| 5. Implementación técnica (bloques 5.1-5.4) | Pendiente de aprobación |
-| 6. Revisión de usuarios existentes | Pendiente (re-aceptación al login, sin marcar retroactivamente) |
-| 7. Validación final | Pendiente (checklist del encargo) |
+| 1. Auditoría legal y documental | COMPLETADA |
+| 2. Auditoría técnica | COMPLETADA |
+| 3. Diagnóstico y propuesta | COMPLETADA — **APROBADA por el usuario (GA4 OFF + Fases 4-7)** |
+| 4. Corrección de documentos | **COMPLETADA**: T&C v1.0 (`/terminos`), Aviso de Privacidad v1.0 (`/aviso-privacidad`), Política v1.3 (encargados reales, plazos 10/15 días, reclasificación foto, evidencia) |
+| 5. Implementación técnica | **Bloque 5.1 ✓** (tablas `legal_documents`+`consent_records` migración `add_legal_consent`; registro valida consentimientos en backend → 400 sin ellos, graba evidencia con versión/hash/IP/UA/UTC+Bogotá; export CSV con hash por fila; seeder `sync_legal_documents.py` + entrypoint). **Login devuelve `legal_pending`** y ambos logins redirigen a `/requisitos-legales` (re-aceptación, Fase 6). **PENDIENTE**: Bloque 5.4 (validación edad 15+, TTL autosave, autorización representante menores) y botón UI de export en superadmin (endpoint listo: `GET /api/legal/consents/export`) |
+| 6. Revisión de usuarios existentes | **COMPLETADA (mecanismo)**: pantalla de re-aceptación con casillas desmarcadas + "No acepto — cerrar sesión"; **sin marcar nada retroactivamente**; evidencias históricas (AuditLog) intactas |
+| 7. Validación final | Pendiente (checklist tras deploy en VPS) |
+
+**Tests:** test_legal_consents 4/4 + regresión 60/60 (referrals, auth_services, operators, approvals).
+**Pendiente de usuario en VPS:** GA4 OFF (`sed` .env + `up -d backend` + curl=0). **Pendientes externos:** NIT completo, activos totales (RNBD), abogado.
 
 ## Hallazgos críticos (resumen; detalle y fuentes en AUDITORIA_LEGAL.md)
 - H1: NO existen Términos y Condiciones.

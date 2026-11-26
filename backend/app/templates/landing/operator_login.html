@@ -133,7 +133,13 @@ async function login() {
       localStorage.setItem('access_token', data.access_token);
       localStorage.setItem('refresh_token', data.refresh_token);
       localStorage.setItem('user', JSON.stringify(data.user));
-      window.location.href = '/enrolamiento/perfil';
+      // [LEGAL] Usuarios existentes sin aceptación vigente → pantalla de
+      // re-aceptación (Fase 6); al terminar vuelve al perfil.
+      if (data.legal_pending && data.legal_pending.length) {
+        window.location.href = '/requisitos-legales?next=/enrolamiento/perfil';
+      } else {
+        window.location.href = '/enrolamiento/perfil';
+      }
     } else if (resp.status === 429) {
       errEl.textContent = 'Demasiados intentos. Espera 1 minuto e intenta de nuevo.';
       errEl.classList.remove('hidden');
