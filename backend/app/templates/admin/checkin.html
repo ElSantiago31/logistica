@@ -111,8 +111,8 @@
             <div class="text-[11px] text-gray-500">Check-in</div>
         </div>
         <div class="bg-white rounded-lg p-2 text-center border">
-            <div id="stat-pending" class="text-xl font-bold text-yellow-600">0</div>
-            <div class="text-[11px] text-gray-500">Pendientes</div>
+            <div id="stat-required" class="text-xl font-bold text-indigo-600">0</div>
+            <div class="text-[11px] text-gray-500">Requeridos</div>
         </div>
         <div class="bg-white rounded-lg p-2 text-center border cursor-pointer hover:bg-blue-50" onclick="syncPendingRecords()" title="Clic para sincronizar">
             <div id="stat-sync" class="text-xl font-bold text-blue-600">0</div>
@@ -838,7 +838,11 @@ function updateStats() {
     const checked = list.filter(a => a.status === 'checked_in').length;
     document.getElementById('stat-total').textContent = total;
     document.getElementById('stat-checked').textContent = checked;
-    document.getElementById('stat-pending').textContent = total - checked;
+    // [REQUERIDOS] La antigua card "Pendientes" muestra ahora el CUPO del evento:
+    // suma de quantity_needed de TODOS los roles requeridos (staff_needs),
+    // sin filtro de etapa/jornada — es la cifra de "Personal Requerido" global.
+    const totalRequired = (staffNeeds || []).reduce((s, n) => s + (n.quantity_needed || 0), 0);
+    document.getElementById('stat-required').textContent = totalRequired;
     // Contador junto a los botones de etapa: progreso de la etapa activa
     const sc = document.getElementById('stage-count');
     if (sc) {
