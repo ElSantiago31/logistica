@@ -94,3 +94,6 @@ CLAUDE.md
 # Mediciones y reportes de migracion de fotos (artefactos locales del VPS/dev)
 backend/scripts/_photos_measure_*.json
 backend/scripts/_webp_migration_report.csv
+
+# Excepcion: librerias de terceros VENDORED en vendor/ — se versionan (no son artefactos de build)
+!frontend/public/vendor/*.min.js
