@@ -70,6 +70,6 @@ window.Scanner = { init: initScanner, stop: stopScanner, parse: parseScanResult,
 
 if (typeof Html5Qrcode === 'undefined') {
     const s = document.createElement('script');
-    s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    s.src = '/static/frontend/vendor/html5-qrcode.min.js';
     document.head.appendChild(s);
 }

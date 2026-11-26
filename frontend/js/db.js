@@ -15,7 +15,7 @@ function initDB() {
     // Dynamically load Dexie if not present
     if (typeof Dexie === 'undefined') {
         const script = document.createElement('script');
-        script.src = 'https://unpkg.com/dexie@3.2.7/dist/dexie.js';
+        script.src = '/static/frontend/vendor/dexie.js';
         script.onload = () => { db = _createDB(); };
         document.head.appendChild(script);
         return null;
