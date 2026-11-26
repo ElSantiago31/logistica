@@ -37,7 +37,10 @@ Verificar con `exec nginx nginx -v` → 1.30.7. Referencias: registro CVE de MIT
 | 7. Validación final | Pendiente (checklist tras deploy en VPS) |
 
 **Tests:** test_legal_consents 4/4 + regresión 60/60 (referrals, auth_services, operators, approvals).
-**Pendiente de usuario en VPS:** GA4 OFF (`sed` .env + `up -d backend` + curl=0). **Pendientes externos:** NIT completo, activos totales (RNBD), abogado.
+**Datos reales aplicados (2026-11-25):** razón social exacta *A&C Logística & Producción de
+Eventos Ltda.*, NIT **900.227.354-2**, canal **info@ayceventos.com.co** (no existe
+protecciondatos@). Versiones: política v1.4, T&C v1.1, aviso v1.1 (seeder verificado).
+**Pendiente de usuario en VPS:** GA4 OFF (`sed` .env + `up -d backend` + curl=0). **Pendientes externos:** activos totales (RNBD), abogado.
 
 ## Hallazgos críticos (resumen; detalle y fuentes en AUDITORIA_LEGAL.md)
 - H1: NO existen Términos y Condiciones.

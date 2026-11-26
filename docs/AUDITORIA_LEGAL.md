@@ -80,8 +80,8 @@ exigido (Ley 1581 art. 15 + Decreto 1377 art. 13):
 
 | Requisito | Estado | Observación |
 |---|---|---|
-| Responsable (razón social, NIT, dirección, contacto) | ✓ | NIT parcial "900.227.354-*"; dirección KR 59 D # 131-72 Bogotá |
-| Delegado de protección de datos + canal | ✓ | protecciondatos@ayceventos.com.co, tel. (601) 6438375 |
+| Responsable (razón social, NIT, dirección, contacto) | ✓ | **Corregido con datos reales (2026-11-25):** A&C Logística & Producción de Eventos Ltda., NIT 900.227.354-2, KR 59 D # 131-72 Bogotá |
+| Canal de atención de datos | ✓ | **info@ayceventos.com.co** (la política original citaba protecciondatos@…, dirección inexistente — corregido en v1.4; el "Delegado" pasa a ser canal de atención) |
 | Finalidades del tratamiento | ✓ | Sección 3 (vinculación, gestión de eventos, pagos, seguridad) |
 | Tipos de datos | ✓ | Sección 4 (identificación, contacto, seguridad social, laboral, sensibles) |
 | Derechos del titular (conocer, actualizar, rectificar, suspender, revocar…) | ✓ | Sección 6 |
@@ -376,7 +376,7 @@ Necesario **solo si se mantiene GA4**: Aceptar todas / Rechazar no esenciales / 
 **Lo que SÍ está bien implementado (para el expediente de debida diligencia):**
 - Política publicada, versionada (v1.2) y enlazada desde registro y footer.
 - Casilla desmarcada, con enlaces funcionales a política y a la ley, bloqueante en UI.
-- Responsable plenamente identificado (razón social, NIT, dirección, delegado, SIC).
+- Responsable plenamente identificado (razón social exacta, NIT 900.227.354-2, dirección, canal info@, SIC).
 - Cero cookies propias; sin píxeles publicitarios; sin monitoreo externo.
 - Contraseñas con bcrypt; tokens JWT con revocación; HTTPS (Let's Encrypt + Cloudflare);
   CSP estricta; X-Content-Type-Options; rate limiting; auditoría de acciones.
