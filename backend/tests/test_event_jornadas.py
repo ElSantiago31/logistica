@@ -554,6 +554,60 @@ async def test_planilla_group_por_jornada(client, pay_env):
 
 
 @pytest.mark.asyncio
+async def test_invoices_bulk_por_jornada(client, pay_env):
+    """[JORNADAS] 25. Facturas PDF (ZIP) y recibo individual POR DÍA: el ZIP se
+    filtra a la jornada indicada y el recibo lleva la fecha del día pagado."""
+    import zipfile as _zipfile
+
+    hdr = {"Authorization": f"Bearer {pay_env['token']}"}
+    base = f"/api/payroll/events/{pay_env['event_id']}"
+
+    # Firmar y pagar AMBOS días (un registro de pago por jornada/asignación)
+    r = await client.get(f"{base}/payable", headers=hdr)
+    assert r.status_code == 200, r.text
+    rows = r.json()["operators"]
+    assert len(rows) == 2
+    rec_ids = {}
+    for row in rows:
+        r_sign = await client.post(
+            f"/api/payroll/assignments/{row['assignment_id']}/sign",
+            headers=hdr,
+            json={"signature_data": "data:image/png;base64,iVBORw0KGgo="},
+        )
+        assert r_sign.status_code == 200, r_sign.text
+        rec_id = r_sign.json()["record_id"]
+        r_pay = await client.post(f"/api/payroll/records/{rec_id}/pay", headers=hdr)
+        assert r_pay.status_code == 200, r_pay.text
+        rec_ids[row["jornada_id"]] = rec_id
+    assert set(rec_ids) == {pay_env["j1"], pay_env["j2"]}
+
+    # ZIP completo ("Todas"): 2 recibos, sin sufijo de día
+    r_all = await client.get(f"{base}/invoices-bulk", headers=hdr)
+    assert r_all.status_code == 200, r_all.text
+    zf_all = _zipfile.ZipFile(_io.BytesIO(r_all.content))
+    assert len(zf_all.namelist()) == 2, zf_all.namelist()
+    assert "_Dia" not in r_all.headers.get("Content-Disposition", "")
+
+    # ZIP del Día 1: SOLO 1 recibo + sufijo _Dia1
+    r_j1 = await client.get(f"{base}/invoices-bulk?jornada_id={pay_env['j1']}", headers=hdr)
+    assert r_j1.status_code == 200, r_j1.text
+    zf_j1 = _zipfile.ZipFile(_io.BytesIO(r_j1.content))
+    assert len(zf_j1.namelist()) == 1, zf_j1.namelist()
+    assert "_Dia1" in r_j1.headers.get("Content-Disposition", "")
+
+    # Recibo individual del Día 2: event_date = fecha de ESA jornada + label
+    r_inv = await client.get(f"/api/payroll/invoices/{rec_ids[pay_env['j2']]}", headers=hdr)
+    assert r_inv.status_code == 200, r_inv.text
+    inv = r_inv.json()
+    assert inv["jornada_label"] and "DIA 2" in inv["jornada_label"], inv
+    assert (inv["event_date"] or "")[:10] == _co_day_at(1).date().isoformat(), inv
+
+    # Jornada ajena → 400
+    r_bad = await client.get(f"{base}/invoices-bulk?jornada_id={uuid.uuid4()}", headers=hdr)
+    assert r_bad.status_code == 400, r_bad.text
+
+
+@pytest.mark.asyncio
 async def test_checkin_page_render_con_jornadas(client, jor_env):
     """[JORNADAS F4] La página de check-in renderiza el selector de jornadas
     (markup presente; el JS lo activa solo en eventos multi-día)."""

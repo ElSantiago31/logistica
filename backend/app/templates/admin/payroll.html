@@ -365,7 +365,7 @@
                     </div>
                 </div>
             </div>
-            <button onclick="downloadInvoicesBulk()" class="btn btn-primary" title="Descargar ZIP con todas las facturas PDF (operadores pagados con firma)">
+            <button onclick="downloadInvoicesBulk(this)" class="btn btn-primary" title="Descargar ZIP con las facturas PDF pagadas (respeta la jornada activa: solo ese día; 'Todas' = todo el evento)">
                 🗄️ Facturas PDF
             </button>
             <button onclick="downloadNovedadesExcel()" class="btn btn-outline" title="Descargar Excel con todas las novedades (incidencias y vetos) del evento">
@@ -875,7 +875,10 @@ async function downloadInvoicesBulk(btn) {
             button.textContent = '⏳ Generando...';
         }
 
-        const resp = await fetch(`/api/payroll/events/${EVENT_ID}/invoices-bulk`, {
+        // [JORNADAS] la tab activa filtra los recibos a ese día (el pago se
+        // registra por jornada): con "Todas" se descarga el evento completo.
+        const invQs = _activeJornadaId ? `?jornada_id=${encodeURIComponent(_activeJornadaId)}` : '';
+        const resp = await fetch(`/api/payroll/events/${EVENT_ID}/invoices-bulk${invQs}`, {
             headers: authHeaders()
         });
         if (!resp.ok) {
@@ -995,6 +998,11 @@ function _renderJornadaTabs() {
             class="px-4 py-1.5 rounded-lg text-sm border transition ${cls}">${_jornadaLabel(j)}</button>`;
     }).join('');
     wrap.innerHTML = html;
+    // [JORNADAS] la tab activa también filtra la planilla y las facturas PDF
+    const hint = document.getElementById('jornada-tab-hint');
+    if (hint) {
+        hint.textContent = 'filtra: nómina, planilla y facturas PDF';
+    }
 }
 // Cambia la tab activa y recarga la nómina filtrada a ese día.
 function selectJornadaTab(id) {
@@ -1461,8 +1469,10 @@ async function generateInvoice(recordId) {
         document.getElementById('inv-number').textContent = inv.invoice_number;
         document.getElementById('inv-date').textContent = fechaGen.toLocaleDateString('es-CO', { timeZone: 'America/Bogota' });
 
-        // Sección 3: Datos del Evento
-        document.getElementById('inv-event').textContent = inv.event_name || '—';
+        // Sección 3: Datos del Evento ([JORNADAS] + día del pago si aplica)
+        document.getElementById('inv-event').textContent = inv.event_name
+            ? inv.event_name + (inv.jornada_label ? ' — ' + inv.jornada_label : '')
+            : '—';
         document.getElementById('inv-location').textContent = inv.event_location || '—';
         document.getElementById('inv-event-date').textContent = inv.event_date
             ? parseBackendDate(inv.event_date).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })

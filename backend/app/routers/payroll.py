@@ -45,7 +45,7 @@ def _to_bogota_iso(dt) -> str | None:
 from app.core.errors import safe_http_error  # noqa: E402
 from app.database import get_db  # noqa: E402
 from app.dependencies.auth import get_current_user
-from app.models.events import Event, EventAssignment, EventStaffNeed
+from app.models.events import Event, EventAssignment, EventStaffNeed, EventJornada
 from app.models.operators import Operator
 from app.models.payroll import Evaluation, PayrollRecord
 from app.models.incidents import OperatorIncident, OperatorBan
@@ -621,7 +621,13 @@ async def get_invoice(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Devuelve todos los datos para renderizar la factura imprimible."""
+    """Devuelve todos los datos para renderizar la factura imprimible.
+
+    [JORNADAS] "Fecha Evento" del recibo = el DÍA (jornada) de la asignación
+    pagada — el pago es por día en eventos multi-jornada. Fallback a
+    ``event.start_date``. ``jornada_label`` permite mostrar el día junto al
+    nombre del evento en la vista previa.
+    """
     if user.user_type not in _PERMITTED:
         raise HTTPException(403, "Sin permisos")
 
@@ -632,6 +638,17 @@ async def get_invoice(
     event = await db.get(Event, record.event_id)
     operator = await db.get(Operator, record.operator_id)
     op_user = await db.get(User, operator.user_id) if operator else None
+
+    # [JORNADAS] día (jornada) de la asignación pagada
+    event_date_iso = _to_bogota_iso(event.start_date) if event and event.start_date else None
+    jornada_label = None
+    if record.assignment_id:
+        assignment = await db.get(EventAssignment, record.assignment_id)
+        if assignment and assignment.jornada_id:
+            jornada = await db.get(EventJornada, assignment.jornada_id)
+            if jornada:
+                event_date_iso = _to_bogota_iso(jornada.fecha)
+                jornada_label = (jornada.label or f"JORNADA {jornada.orden or ''}").strip().upper()
 
     return {
         "invoice_number": record.invoice_number,
@@ -644,7 +661,8 @@ async def get_invoice(
         "operator_phone": op_user.phone if op_user else "",
         "event_name": event.name if event else "",
         "event_location": event.location if event else "",
-        "event_date": _to_bogota_iso(event.start_date) if event and event.start_date else None,
+        "event_date": event_date_iso,
+        "jornada_label": jornada_label,
         "company": "A&C Eventos",
     }
 
@@ -1458,12 +1476,16 @@ async def planilla_debug(
 @router.get("/events/{event_id}/invoices-bulk")
 async def download_invoices_bulk(
     event_id: uuid.UUID,
+    jornada_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Descarga un ZIP con todas las facturas PDF del evento.
+    """Descarga un ZIP con las facturas PDF del evento.
 
     Filtro: status='paid' AND signature_data IS NOT NULL.
+    [JORNADAS] ``jornada_id``: solo los recibos PAGADOS de ese día (los
+    registros de pago se crean por asignación/jornada — se paga por día).
+    Sin filtro = todos los días del evento.
     Requiere permisos admin/superadmin.
     """
     if user.user_type not in _PERMITTED:
@@ -1473,11 +1495,25 @@ async def download_invoices_bulk(
     if not event:
         raise HTTPException(404, "Evento no encontrado")
 
-    # Consultar facturas pagadas con firma
-    result = await db.execute(
-        select(PayrollRecord, Operator, User)
+    # [JORNADAS] validar jornada + mapa id → (label_hoja, orden)
+    jornada_map = await _load_jornada_map(db, event_id)
+    if jornada_id and str(jornada_id) not in jornada_map:
+        raise HTTPException(400, "La jornada indicada no pertenece a este evento")
+
+    # [JORNADAS] id → fecha: el "Fecha Evento" de cada recibo es el DÍA pagado
+    jor_fecha: dict = {}
+    if jornada_map:
+        jor_r = await db.execute(
+            select(EventJornada).where(EventJornada.event_id == event_id)
+        )
+        jor_fecha = {str(j.id): j.fecha for j in jor_r.scalars().all()}
+
+    # Consultar facturas pagadas con firma (+ jornada del assignment)
+    invoices_q = (
+        select(PayrollRecord, Operator, User, EventAssignment.jornada_id)
         .join(Operator, Operator.id == PayrollRecord.operator_id)
         .join(User, User.id == Operator.user_id)
+        .outerjoin(EventAssignment, EventAssignment.id == PayrollRecord.assignment_id)
         .where(
             PayrollRecord.event_id == event_id,
             PayrollRecord.status == "paid",
@@ -1485,9 +1521,20 @@ async def download_invoices_bulk(
         )
         .order_by(User.first_name, User.last_name)
     )
+    if jornada_id:
+        # Solo los pagos de esa jornada (los registros sin assignment, edge
+        # legacy, quedan fuera del filtro por día)
+        invoices_q = invoices_q.where(EventAssignment.jornada_id == jornada_id)
+    result = await db.execute(invoices_q)
 
     invoices_data = []
-    for rec, op, op_user in result.all():
+    for rec, op, op_user, rec_jor_id in result.all():
+        jid = str(rec_jor_id) if rec_jor_id else None
+        # [JORNADAS] "Fecha Evento" = el día pagado; fallback start_date
+        event_date_iso = (
+            _to_bogota_iso(jor_fecha[jid]) if jid and jid in jor_fecha
+            else (_to_bogota_iso(event.start_date) if event.start_date else None)
+        )
         invoices_data.append({
             "invoice_number": rec.invoice_number,
             "paid_at": _to_bogota_iso(rec.paid_at),
@@ -1499,14 +1546,16 @@ async def download_invoices_bulk(
             "operator_phone": op_user.phone or "",
             "event_name": event.name,
             "event_location": event.location or "",
-            "event_date": _to_bogota_iso(event.start_date) if event.start_date else None,
+            "event_date": event_date_iso,
             "company": "A&C Eventos",
         })
 
     if not invoices_data:
         raise HTTPException(
             404,
-            "No hay facturas pagadas con firma para este evento",
+            "No hay facturas pagadas con firma para la jornada indicada"
+            if jornada_id
+            else "No hay facturas pagadas con firma para este evento",
         )
 
     # Generar ZIP
@@ -1525,7 +1574,12 @@ async def download_invoices_bulk(
         )
 
     safe_name = _sanitize_event_name(event.name)
-    filename = f"Recibos_de_Caja_{safe_name}.zip"
+    # [JORNADAS] sufijo con el número de la jornada (Día 1, Día 2, ...)
+    jor_suffix = ""
+    if jornada_id:
+        _jor_idx = list(jornada_map.keys()).index(str(jornada_id)) + 1
+        jor_suffix = f"_Dia{_jor_idx}"
+    filename = f"Recibos_de_Caja_{safe_name}{jor_suffix}.zip"
 
     return StreamingResponse(
         iter([zip_bytes]),
