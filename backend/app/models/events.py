@@ -92,6 +92,29 @@ class Event(BaseModel):
 class EventStaffNeed(BaseModel):
     """Cuotas de personal por rol para un evento."""
     __tablename__ = "event_staff_needs"
+    __table_args__ = (
+        # [JORNADAS] unicidad de needs por (evento, rol, etapa) DENTRO de una
+        # jornada. El índice original (event_id, role_id, stage) —creado en la
+        # migración add_stage_to_events— NO incluía jornada_id y rechazaba el
+        # mismo rol en jornadas distintas (500 UniqueViolation en POST/PUT del
+        # editor de eventos). Se divide en dos parciales (patrón igual a
+        # uq_event_coordinator): jornada definida = único por jornada; NULL =
+        # legado (eventos sin jornadas), único como antes.
+        Index(
+            "uq_event_staff_need_role_jornada",
+            "event_id", "role_id", "stage", "jornada_id",
+            unique=True,
+            postgresql_where=text("jornada_id IS NOT NULL"),
+            sqlite_where=text("jornada_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_event_staff_need_role_stage",
+            "event_id", "role_id", "stage",
+            unique=True,
+            postgresql_where=text("jornada_id IS NULL"),
+            sqlite_where=text("jornada_id IS NULL"),
+        ),
+    )
 
     event_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True,

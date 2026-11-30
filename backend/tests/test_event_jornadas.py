@@ -1012,3 +1012,61 @@ async def test_put_jornadas_vacias_conserva_unica(client, db):
     ), f"No debió auditarse 'jornadas': {logs}"
 
 
+@pytest.mark.asyncio
+async def test_update_mismo_rol_distinta_jornada(client, jor_env, db):
+    """26. PUT con el MISMO rol en jornadas distintas: el índice único
+    (event, role, stage) creado en add_stage_to_events NO incluía
+    jornada_id y el segundo INSERT chocaba (500 UniqueViolation al
+    editar/crear el evento). Regresión del fix: la unicidad ahora es por
+    (evento, rol, etapa, jornada) para filas con jornada, y por
+    (evento, rol, etapa) para las legacy sin jornada."""
+    from app.models.roles import Role
+    role = Role(name="Brigadista J", slug="brigadista-j", area="Produccion",
+                hierarchy_level=3, is_event_only=True)
+    db.add(role)
+    await db.commit()
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    base = {
+        "name": "Feria Multi Jornada",
+        "location": "Corferias Bogota",
+        "start_date": _co_day_at(-1).isoformat(),
+        "end_date": _co_day_at(1, hour=18).isoformat(),
+        "jornadas": [
+            {"fecha": _co_day_at(-1).isoformat(), "label": "Dia 1", "orden": 1},
+            {"fecha": _co_day_at(0).isoformat(), "label": "Dia 2", "orden": 2},
+            {"fecha": _co_day_at(1).isoformat(), "label": "Dia 3", "orden": 3},
+        ],
+    }
+    r = await client.put(
+        f"/api/events/{jor_env['event_id']}",
+        headers=hdr,
+        json={**base, "staff_needs": [
+            # mismo rol, misma etapa, DOS jornadas (el caso del bug)
+            {"role_id": str(role.id), "quantity_needed": 2, "jornada_id": jor_env["j_ayer"]},
+            {"role_id": str(role.id), "quantity_needed": 3, "jornada_id": jor_env["j_hoy"]},
+            # mismo rol y jornada, etapa distinta: también válido
+            {"role_id": str(role.id), "quantity_needed": 4, "stage": "previa",
+             "jornada_id": jor_env["j_ayer"]},
+        ]},
+    )
+    assert r.status_code == 200, r.text
+    needs = r.json().get("staff_needs", [])
+    got = {(n["jornada_id"], n.get("stage"), n["quantity_needed"]) for n in needs}
+    assert (jor_env["j_ayer"], "evento", 2) in got, got
+    assert (jor_env["j_hoy"], "evento", 3) in got, got
+    assert (jor_env["j_ayer"], "previa", 4) in got, got
+    assert len(needs) == 3, needs
+
+    # Un segundo PUT reenviando needs válidos sigue en 200 sin duplicados
+    # (reemplazo completo + unicidad por jornada).
+    r2 = await client.put(
+        f"/api/events/{jor_env['event_id']}",
+        headers=hdr,
+        json={**base, "staff_needs": [
+            {"role_id": str(role.id), "quantity_needed": 2, "jornada_id": jor_env["j_ayer"]},
+            {"role_id": str(role.id), "quantity_needed": 3, "jornada_id": jor_env["j_hoy"]},
+        ]},
+    )
+    assert r2.status_code == 200, r2.text
+    assert len(r2.json().get("staff_needs", [])) == 2, r2.json().get("staff_needs")
+

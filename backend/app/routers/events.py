@@ -596,26 +596,37 @@ async def delete_assignment(
         raise HTTPException(404, "Asignaciรณn no encontrada")
 
     # Si estaba confirmado, decrementar quantity_confirmed del EventStaffNeed
-    # (del need de la MISMA etapa de la asignación; fallback a cualquier etapa).
+    # (del need de la MISMA etapa y jornada de la asignación; fallback a
+    # cualquier etapa). [JORNADAS] un mismo rol puede tener un need POR
+    # jornada: scalar_one_or_none() lanzaba MultipleResultsFound (500) — se
+    # usa .scalars().first() con preferencia por la jornada de la asignación
+    # (mismo patrón que update_assignment_status).
     if assignment.status == "confirmed" and assignment.role_id:
         from app.models.events import EventStaffNeed
         stage = getattr(assignment, "stage", None) or "evento"
-        sn_r = await db.execute(
-            sel(EventStaffNeed).where(
-                EventStaffNeed.event_id == assignment.event_id,
-                EventStaffNeed.role_id == assignment.role_id,
+        jor = getattr(assignment, "jornada_id", None)
+        base = [
+            EventStaffNeed.event_id == assignment.event_id,
+            EventStaffNeed.role_id == assignment.role_id,
+        ]
+        candidates = []
+        if jor is not None:
+            candidates.append(base + [
                 EventStaffNeed.stage == stage,
-            )
-        )
-        sn = sn_r.scalar_one_or_none()
-        if not sn:
+                EventStaffNeed.jornada_id == jor,
+            ])
+        candidates.append(base + [EventStaffNeed.stage == stage])
+        candidates.append(base)
+        sn = None
+        for extra in candidates:
             sn_r = await db.execute(
-                sel(EventStaffNeed).where(
-                    EventStaffNeed.event_id == assignment.event_id,
-                    EventStaffNeed.role_id == assignment.role_id,
-                )
+                sel(EventStaffNeed).where(*extra)
+                .order_by(EventStaffNeed.created_at)
+                .limit(1)
             )
-            sn = sn_r.scalar_one_or_none()
+            sn = sn_r.scalars().first()
+            if sn:
+                break
         if sn:
             sn.quantity_confirmed = max(sn.quantity_confirmed - 1, 0)
 
