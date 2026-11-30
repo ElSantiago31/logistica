@@ -243,7 +243,7 @@
         </div>
         <div class="flex gap-2 items-center no-print">
             <div class="relative" id="planilla-dropdown-wrap">
-                <button onclick="togglePlanillaMenu(event)" class="btn btn-outline" title="Descargar planilla (Excel o PDF)">
+                <button onclick="togglePlanillaMenu(event)" class="btn btn-outline" title="Descargar planilla (Excel o PDF): filtra por jornada y etapa, y elige cómo organizarla">
                     Planilla ▾
                 </button>
                 <div id="planilla-menu" class="hidden absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-xl border border-gray-200 z-50" style="min-width:20rem; max-height:80vh; overflow-y:auto;">
@@ -267,6 +267,15 @@
                             <option value="avanzada">Montaje avanzada</option>
                             <option value="evento">Evento</option>
                             <option value="desmontaje">Desmontaje</option>
+                        </select>
+                    </div>
+                    <!-- [JORNADAS] Filtro por FECHA: elegir la jornada a descargar
+                         ANTES de la organización (coordinador/rol/etapa/jornada).
+                         Poblado por JS; visible solo en eventos multi-día. -->
+                    <div id="planilla-jornada-filter-wrap" class="px-3 py-2 border-b border-gray-100 bg-indigo-50 hidden">
+                        <label for="planilla-jornada-filter" class="text-xs text-gray-700 font-medium block mb-1">Filtrar solo jornada (fecha):</label>
+                        <select id="planilla-jornada-filter" class="w-full text-xs border border-gray-300 rounded px-2 py-1 bg-white" title="Día que se incluye en la planilla (aplica a cualquier opción de descarga)">
+                            <option value="">📅 Todas las jornadas</option>
                         </select>
                     </div>
                     <div class="px-3 py-1.5 text-xs font-bold text-gray-500 uppercase border-b border-gray-100">Por coordinador</div>
@@ -830,9 +839,13 @@ async function downloadPlanillaCoordinador(groupBy = 'coordinator', sortBy = 'la
         const stageSelect = document.getElementById('planilla-stage-filter');
         const stageFilter = stageSelect ? stageSelect.value : '';
         if (stageFilter) params.append('stage', stageFilter);
-        // [JORNADAS] la tab activa filtra la planilla a ese día (todas las
-        // opciones de descarga: coordinador/rol/etapa/jornada/lista única)
-        if (_activeJornadaId) params.append('jornada_id', _activeJornadaId);
+        // [JORNADAS] Filtro por día: el SELECTOR DEL PROPIO MENÚ (elegir la
+        // jornada ANTES de la organización). Se pre-sincroniza con la tab
+        // activa; cambiarlo aquí NO toca el listado de la página (solo la
+        // descarga). Vacío = todas las jornadas del evento.
+        const jorSelect = document.getElementById('planilla-jornada-filter');
+        const jorFilter = jorSelect ? jorSelect.value : '';
+        if (jorFilter) params.append('jornada_id', jorFilter);
         const resp = await fetch(
             `/api/payroll/events/${EVENT_ID}/planilla-coordinador?${params.toString()}`,
             { headers: authHeaders() }
@@ -974,6 +987,7 @@ async function loadJornadas() {
         _eventJornadas = data.jornadas || [];
         _activeJornadaId = null;  // default: consolidado
         _renderJornadaTabs();
+        _populatePlanillaJornadaFilter();  // [JORNADAS] selector del menú Planilla ▾
     } catch (e) { console.warn('loadJornadas:', e); }
 }
 function _renderJornadaTabs() {
@@ -998,16 +1012,38 @@ function _renderJornadaTabs() {
             class="px-4 py-1.5 rounded-lg text-sm border transition ${cls}">${_jornadaLabel(j)}</button>`;
     }).join('');
     wrap.innerHTML = html;
-    // [JORNADAS] la tab activa también filtra la planilla y las facturas PDF
+    // [JORNADAS] la tab activa filtra la nómina (listado/KPIs) y las facturas
+    // PDF; la planilla se filtra con su propio selector del menú Planilla ▾
     const hint = document.getElementById('jornada-tab-hint');
     if (hint) {
-        hint.textContent = 'filtra: nómina, planilla y facturas PDF';
+        hint.textContent = 'filtra: nómina y facturas PDF';
     }
 }
+// [JORNADAS] Selector de jornada del MENÚ de descarga de planilla: elegir el
+// día (fecha) a descargar ANTES de escoger la organización (coordinador/rol/
+// etapa/jornada/lista única). Se pre-sincroniza con la tab activa y es
+// independiente del listado de la página. Oculto en eventos de una fecha.
+function _populatePlanillaJornadaFilter() {
+    const sel = document.getElementById('planilla-jornada-filter');
+    const wrap = document.getElementById('planilla-jornada-filter-wrap');
+    if (!sel || !wrap) return;
+    if (!_isMultiJornada()) {
+        sel.innerHTML = '<option value="">📅 Todas las jornadas</option>';
+        sel.value = '';
+        wrap.classList.add('hidden');
+        return;
+    }
+    sel.innerHTML = '<option value="">📅 Todas las jornadas</option>' +
+        _eventJornadas.map(j => `<option value="${j.id}">${_jornadaLabel(j)}</option>`).join('');
+    sel.value = _activeJornadaId || '';
+    wrap.classList.remove('hidden');
+}
 // Cambia la tab activa y recarga la nómina filtrada a ese día.
+// También re-sincroniza el selector de jornada del menú Planilla ▾.
 function selectJornadaTab(id) {
     _activeJornadaId = id || null;
     _renderJornadaTabs();
+    _populatePlanillaJornadaFilter();
     loadPayroll();
 }
 

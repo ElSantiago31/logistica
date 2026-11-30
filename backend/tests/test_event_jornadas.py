@@ -623,8 +623,9 @@ async def test_checkin_page_render_con_jornadas(client, jor_env):
 
 @pytest.mark.asyncio
 async def test_payroll_page_render_con_jornadas(client, jor_env):
-    """[JORNADAS F5] La página de nómina renderiza las tabs de jornada y la
-    opción de planilla group_by=jornada (el JS las activa en multi-día)."""
+    """[JORNADAS F5] La página de nómina renderiza las tabs de jornada, la
+    opción de planilla group_by=jornada y el selector de jornada (fecha)
+    dentro del menú Planilla ▾ — elegir el día ANTES de la organización."""
     hdr = {"Authorization": f"Bearer {jor_env['token']}"}
     resp = await client.get(
         f"/admin/events/{jor_env['event_id']}/payroll",
@@ -633,6 +634,10 @@ async def test_payroll_page_render_con_jornadas(client, jor_env):
     assert resp.status_code == 200, resp.text[:300]
     assert 'id="jornada-tabs"' in resp.text
     assert "downloadPlanillaCoordinador('jornada'" in resp.text
+    # [JORNADAS] selector de fecha del propio menú de descarga de planilla
+    assert 'id="planilla-jornada-filter"' in resp.text
+    assert "Filtrar solo jornada (fecha):" in resp.text
+    assert "_populatePlanillaJornadaFilter" in resp.text
 
 
 @pytest.mark.asyncio
