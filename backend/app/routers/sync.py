@@ -383,11 +383,15 @@ async def _get_event_staff_needs(db: AsyncSession, event_id: uuid.UUID, stage: s
 async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: str | None = None):
     """Retorna cupos por coordinador con conteo en vivo.
 
+    [JORNADAS] Los conteos son de PERSONAS (operadores distintos): la misma
+    persona con check-in en varias jornadas del evento consume UN solo cupo
+    (tiene una asignación por día, pero no debe contar varias veces).
+
     Estructura por coordinador:
       coordinator: nombre en MAYÚSCULAS
       quota: cupo máximo
-      checked_in: cuántos ya hicieron check-in (admitted_by)
-      programmed: cuántos programó en total (programmed_by)
+      checked_in: cuántos operadores distintos hicieron check-in (admitted_by)
+      programmed: cuántos operadores distintos programó (programmed_by)
       available: quota - checked_in
       full: bool (available <= 0)
     """
@@ -402,11 +406,12 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     result = await db.execute(quotas_q)
     quotas = result.scalars().all()
 
-    # Conteo en vivo (checked_in por admitted_by)
+    # Conteo en vivo (checked_in por admitted_by) — [JORNADAS] OPERADORES
+    # distintos: una persona con check-in en varios días cuenta UNA vez.
     counts_q = (
         select(
             EventAssignment.admitted_by,
-            func.count(EventAssignment.id).label("cnt"),
+            func.count(func.distinct(EventAssignment.operator_id)).label("cnt"),
         )
         .where(
             EventAssignment.event_id == event_id,
@@ -420,11 +425,12 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     counts_result = await db.execute(counts_q)
     checked_in_counts = {row.admitted_by: row.cnt for row in counts_result.all()}
 
-    # Conteo programmed (todos los que programó, sin importar check-in)
+    # Conteo programmed (todos los que programó, sin importar check-in) —
+    # [JORNADAS] también por persona (operador distinto).
     prog_q = (
         select(
             EventAssignment.programmed_by,
-            func.count(EventAssignment.id).label("cnt"),
+            func.count(func.distinct(EventAssignment.operator_id)).label("cnt"),
         )
         .where(
             EventAssignment.event_id == event_id,
@@ -444,7 +450,7 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
         select(
             EventAssignment.admitted_by,
             EventAssignment.programmed_by,
-            func.count(EventAssignment.id).label("cnt"),
+            func.count(func.distinct(EventAssignment.operator_id)).label("cnt"),
         )
         .where(
             EventAssignment.event_id == event_id,
@@ -484,8 +490,17 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     return out
 
 
-async def _check_coordinator_quota(db: AsyncSession, event_id: uuid.UUID, coordinator: str):
+async def _check_coordinator_quota(
+    db: AsyncSession, event_id: uuid.UUID, coordinator: str,
+    exclude_operator_id: uuid.UUID | None = None,
+):
     """Verifica si un coordinador tiene cupo disponible.
+
+    [JORNADAS] El cupo cuenta PERSONAS (operadores distintos), no check-ins:
+    la misma persona con asignación/check-in en varias jornadas del evento
+    consume UN solo cupo. ``exclude_operator_id`` saca al propio operador del
+    conteo: su re-check-in en otra jornada (o su transferencia a este
+    coordinador) no consume un cupo nuevo.
 
     Returns:
         (ok: bool, message: str, quota_info: dict|None)
@@ -506,14 +521,18 @@ async def _check_coordinator_quota(db: AsyncSession, event_id: uuid.UUID, coordi
         # No hay cupo configurado: no aplicar restricción
         return True, "", None
 
-    count_result = await db.execute(
-        select(func.count(EventAssignment.id))
+    # [JORNADAS] operadores DISTINTOS ya ingresados bajo este coordinador
+    count_q = (
+        select(func.count(func.distinct(EventAssignment.operator_id)))
         .where(
             EventAssignment.event_id == event_id,
             EventAssignment.status == "checked_in",
             func.upper(EventAssignment.admitted_by) == coord,
         )
     )
+    if exclude_operator_id is not None:
+        count_q = count_q.where(EventAssignment.operator_id != exclude_operator_id)
+    count_result = await db.execute(count_q)
     checked_in = count_result.scalar() or 0
     available = quota_row.quota - checked_in
     if available <= 0:
@@ -1015,9 +1034,14 @@ async def check_in(
                 assignment.admitted_by = assignment.programmed_by
 
             # --- Validar cupo del coordinador (admitted_by) ---
+            # [JORNADAS] excluye al propio operador: su re-check-in en otra
+            # jornada NO consume otro cupo (cuenta personas, no días).
             target_coord = assignment.admitted_by or assignment.programmed_by
             if target_coord:
-                ok, msg, info = await _check_coordinator_quota(db, event_id, target_coord)
+                ok, msg, info = await _check_coordinator_quota(
+                    db, event_id, target_coord,
+                    exclude_operator_id=assignment.operator_id,
+                )
                 if not ok and force_overquota:
                     # Confirmado por el usuario en el front: registrar en sobrecupo.
                     logger.info(
@@ -1283,7 +1307,12 @@ async def reassign_coordinator(
     # el cupo es informativo y nunca debe dejar al staff sin salida).
     force = bool(payload.get("force_overquota", False))
     overquota = False
-    ok, msg, info = await _check_coordinator_quota(db, assignment.event_id, new_coordinator)
+    # [JORNADAS] excluye al operador que se transfiere: su propio cupo en el
+    # coordinador destino no se auto-bloquea (cuenta personas, no días).
+    ok, msg, info = await _check_coordinator_quota(
+        db, assignment.event_id, new_coordinator,
+        exclude_operator_id=assignment.operator_id,
+    )
     if not ok:
         if not force:
             raise HTTPException(409, detail={"error": "QUOTA_FULL", "message": msg})

@@ -184,12 +184,16 @@ async def _count_used_by_coordinator(
     coordinator_name: str = None,
     stage: str = None,
 ) -> int:
-    """Cuenta cuántos operadores confirmados/activos admitió este coordinador.
+    """Cuenta cuántos OPERADORES confirmados/activos admitió este coordinador.
 
     Antes contaba TODAS las asignaciones (invited, rejected, no_show, cancelled,
     inactivas) lo que inflaba el "usado" del cupo. Ahora solo cuenta las que
     realmente ocupan el cupo: status IN ('confirmed', 'checked_in') y activas.
     Esto se alinea con cómo se calcula quantity_confirmed en event_staff_needs.
+
+    [JORNADAS] Cuenta PERSONAS (operador DISTINCT): la misma persona con
+    asignaciones en varias jornadas (una por día) —o en varias etapas—
+    consume UN solo cupo del coordinador, no uno por fila.
 
     Soporta dos modos de matching:
       - operator_id (FK): cuenta por admitted_by_operator_id (flujo nuevo).
@@ -204,7 +208,7 @@ async def _count_used_by_coordinator(
 
     if operator_id:
         result = await db.execute(
-            select(func.count()).select_from(EventAssignment)
+            select(func.count(func.distinct(EventAssignment.operator_id))).select_from(EventAssignment)
             .where(
                 EventAssignment.event_id == event_id,
                 EventAssignment.admitted_by_operator_id == operator_id,
@@ -218,7 +222,7 @@ async def _count_used_by_coordinator(
     # Fallback legacy: contar por admitted_by (texto libre).
     if coordinator_name:
         result = await db.execute(
-            select(func.count()).select_from(EventAssignment)
+            select(func.count(func.distinct(EventAssignment.operator_id))).select_from(EventAssignment)
             .where(
                 EventAssignment.event_id == event_id,
                 func.upper(func.coalesce(EventAssignment.admitted_by, "")).ilike(coordinator_name.upper()),
