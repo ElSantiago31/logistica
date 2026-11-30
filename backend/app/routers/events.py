@@ -2,12 +2,14 @@
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import permissions
 from app.database import get_db
 from app.dependencies.auth import get_current_user
+from app.models.events import EventJornada
 from app.models.users import User
 from app.schemas.events import (
     EventCreate, EventUpdate, EventResponse, EventListResponse,
@@ -135,6 +137,7 @@ async def download_import_template(
 async def import_operators_excel(
     event_id: uuid.UUID,
     file: UploadFile = File(...),
+    jornada_id: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -145,6 +148,11 @@ async def import_operators_excel(
     respuesta. Ahora el POST valida y responde 202 de inmediato con un
     ``job_id``; el Excel se procesa en background y el frontend consulta
     el progreso con GET /api/events/import/status/{job_id}.
+
+    [JORNADAS] ``jornada_id`` (campo multipart opcional) fija el día destino
+    de TODAS las filas del archivo; sin él se usa la primera jornada del
+    evento (compatibilidad). El mismo operador puede importarse en jornadas
+    distintas (dedup por evento+jornada+etapa).
     """
     if user.user_type not in ("superadmin", "owner", "admin"):
         raise HTTPException(403, "Sin permisos")
@@ -161,7 +169,26 @@ async def import_operators_excel(
     if not file_bytes:
         raise HTTPException(400, "Archivo vacío")
 
-    job_id = import_jobs.start_import_job(event_id, file_bytes)
+    # [JORNADAS] Día destino de la importación (selector del modal en
+    # event_detail). Ausente/vacío → el servicio usa la primera jornada del
+    # evento (compatibilidad con clientes que no envían el campo).
+    jornada_raw = (jornada_id or "").strip()
+    jornada_uuid: uuid.UUID | None = None
+    if jornada_raw:
+        try:
+            jornada_uuid = uuid.UUID(jornada_raw)
+        except ValueError:
+            raise HTTPException(400, "jornada_id inválido")
+        jor = await db.execute(
+            select(EventJornada).where(
+                EventJornada.event_id == event_id,
+                EventJornada.id == jornada_uuid,
+            )
+        )
+        if jor.scalar_one_or_none() is None:
+            raise HTTPException(400, "La jornada indicada no pertenece a este evento")
+
+    job_id = import_jobs.start_import_job(event_id, file_bytes, jornada_uuid)
     return ImportJobAccepted(
         job_id=job_id,
         status="queued",

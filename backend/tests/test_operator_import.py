@@ -2,7 +2,9 @@
 
 Cubre el flujo de RE-IMPORTACIÓN (actualización de operadores ya asignados
 al evento): cambio de cargo, preservación de campos vacíos (COALESCE),
-rol no encontrado → NULL y detección de "sin cambios".
+rol no encontrado → NULL y detección de "sin cambios"; y [JORNADAS] la
+importación por día: jornada seleccionada, mismo operador en jornadas
+distintas y recálculo de contadores por jornada.
 """
 import asyncio
 import io
@@ -15,7 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.events import Event, EventAssignment
+from app.models.events import Event, EventAssignment, EventJornada, EventStaffNeed
 from app.models.users import User
 from app.models.roles import Role
 from app.services.auth import hash_password
@@ -89,12 +91,19 @@ class _ImportResponse:
         return self._payload
 
 
-async def _do_import(client: AsyncClient, token: str, event_id, rows: list[dict]):
+async def _do_import(
+    client: AsyncClient, token: str, event_id, rows: list[dict],
+    jornada_id=None,
+):
     data = _build_xlsx(rows)
+    form: dict = {}
+    if jornada_id is not None:
+        form["jornada_id"] = str(jornada_id)
     res = await client.post(
         f"/api/events/{event_id}/import-operators",
         headers={"Authorization": f"Bearer {token}"},
         files={"file": ("operadores.xlsx", data, XLSX_MIME)},
+        data=form,
     )
     if res.status_code != 202:
         return res  # error de validación (400/403/404) tal cual
@@ -149,6 +158,25 @@ async def setup_import_env(db: AsyncSession):
     db.add_all([event, role_log, role_univ, admin])
     await db.commit()
     return event, role_log, role_univ, admin
+
+
+@pytest.fixture
+async def setup_import_env_jornadas(db: AsyncSession, setup_import_env):
+    """[JORNADAS] mismo env con 2 jornadas (día 1 y día 2)."""
+    event, role_log, role_univ, admin = setup_import_env
+    j1 = EventJornada(
+        id=uuid.uuid4(), event_id=event.id,
+        fecha=datetime(2026, 9, 10, 8, 0, 0, tzinfo=timezone.utc),
+        label="Dia 1", orden=1,
+    )
+    j2 = EventJornada(
+        id=uuid.uuid4(), event_id=event.id,
+        fecha=datetime(2026, 9, 11, 8, 0, 0, tzinfo=timezone.utc),
+        label="Dia 2", orden=2,
+    )
+    db.add_all([j1, j2])
+    await db.commit()
+    return event, role_log, role_univ, admin, j1, j2
 
 
 @pytest.fixture
@@ -576,3 +604,134 @@ def test_template_stage_dropdown_validation():
     for stage in ("previa", "avanzada", "evento", "desmontaje"):
         assert stage in formula, f"'{stage}' debe estar en el dropdown de ETAPA"
     assert stage_dv.allow_blank, "ETAPA vacia debe ser permitida (= evento)"
+
+
+# ─── [JORNADAS] importación por día ────────────────────────────────────────
+
+async def test_import_jornada_asigna_a_la_jornada_seleccionada(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """Import con jornada_id=j2 → la asignación queda en el día 2."""
+    event, _, _, _, j1, j2 = setup_import_env_jornadas
+    res = await _do_import(client, admin_token, event.id, [_base_row()], jornada_id=j2.id)
+    assert res.status_code == 200, res.text
+    assert res.json()["created"] == 1
+
+    await db.rollback()
+    result = await db.execute(
+        select(EventAssignment).where(EventAssignment.event_id == event.id)
+    )
+    assigns = result.scalars().all()
+    assert len(assigns) == 1
+    assert str(assigns[0].jornada_id) == str(j2.id)
+    assert assigns[0].status == "confirmed"
+
+
+async def test_import_mismo_operador_en_dos_jornadas(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """El mismo operador puede asignarse en jornadas distintas (import por día)."""
+    event, _, _, _, j1, j2 = setup_import_env_jornadas
+    r1 = await _do_import(client, admin_token, event.id, [_base_row()], jornada_id=j1.id)
+    assert r1.status_code == 200, r1.text
+    r2 = await _do_import(client, admin_token, event.id, [_base_row()], jornada_id=j2.id)
+    assert r2.status_code == 200, r2.text
+    summary = r2.json()
+    # En la jornada 2 NO está "ya asignado": se crea la segunda asignación.
+    # El operador ya existe en BD → el contador es 'existing' (no 'created').
+    assert summary["existing"] == 1, summary
+    assert summary["already_assigned"] == 0, summary
+
+    await db.rollback()
+    result = await db.execute(
+        select(EventAssignment).where(EventAssignment.event_id == event.id)
+    )
+    assigns = {str(a.jornada_id): a for a in result.scalars().all()}
+    assert set(assigns.keys()) == {str(j1.id), str(j2.id)}
+
+
+async def test_import_sin_jornada_usa_la_primera(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """Compatibilidad: sin campo jornada_id → primera jornada del evento."""
+    event, _, _, _, j1, j2 = setup_import_env_jornadas
+    res = await _do_import(client, admin_token, event.id, [_base_row()])
+    assert res.status_code == 200, res.text
+
+    await db.rollback()
+    result = await db.execute(
+        select(EventAssignment).where(EventAssignment.event_id == event.id)
+    )
+    assigns = result.scalars().all()
+    assert len(assigns) == 1
+    assert str(assigns[0].jornada_id) == str(j1.id)
+
+
+async def test_import_jornada_de_otro_evento_rechazada(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """jornada_id que no pertenece al evento → 400, el job nunca se encola."""
+    event, _, _, _, _, _ = setup_import_env_jornadas
+    res = await _do_import(
+        client, admin_token, event.id, [_base_row()],
+        jornada_id=uuid.uuid4(),
+    )
+    assert res.status_code == 400
+    assert "jornada" in res.json()["detail"].lower()
+
+
+async def test_reimport_otra_jornada_actualiza_solo_la_correcta(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """Importar j1 con un rol y j2 con otro: cada día conserva SU cargo."""
+    event, role_log, role_univ, _, j1, j2 = setup_import_env_jornadas
+    r1 = await _do_import(client, admin_token, event.id, [_base_row()], jornada_id=j1.id)
+    assert r1.status_code == 200, r1.text
+    r2 = await _do_import(
+        client, admin_token, event.id,
+        [_base_row(**{"ROL ASIGANDO": "Universitario"})],
+        jornada_id=j2.id,
+    )
+    assert r2.status_code == 200, r2.text
+    # Operador ya existente en BD → asignado a j2 como 'existing'
+    assert r2.json()["existing"] == 1, r2.text
+
+    await db.rollback()
+    result = await db.execute(
+        select(EventAssignment).where(EventAssignment.event_id == event.id)
+    )
+    assigns = {str(a.jornada_id): a for a in result.scalars().all()}
+    assert str(assigns[str(j1.id)].role_id) == str(role_log.id)
+    assert str(assigns[str(j2.id)].role_id) == str(role_univ.id)
+
+
+async def test_recalc_confirmed_por_jornada(
+    client, db, admin_token, setup_import_env_jornadas,
+):
+    """quantity_confirmed se calcula POR jornada: la j2 no llena la j1."""
+    event, role_log, _, _, j1, j2 = setup_import_env_jornadas
+    need_j1 = EventStaffNeed(
+        event_id=event.id, role_id=role_log.id, stage="evento",
+        jornada_id=j1.id, quantity_needed=1, quantity_confirmed=0,
+    )
+    need_j2 = EventStaffNeed(
+        event_id=event.id, role_id=role_log.id, stage="evento",
+        jornada_id=j2.id, quantity_needed=1, quantity_confirmed=0,
+    )
+    db.add_all([need_j1, need_j2])
+    await db.commit()
+
+    res = await _do_import(client, admin_token, event.id, [_base_row()], jornada_id=j2.id)
+    assert res.status_code == 200, res.text
+
+    await db.rollback()
+    # Los needs fueron creados por ESTA sesión (identity map) y actualizados
+    # por el job en otra sesión: populate_existing fuerza releer de BD.
+    result = await db.execute(
+        select(EventStaffNeed)
+        .where(EventStaffNeed.event_id == event.id)
+        .execution_options(populate_existing=True)
+    )
+    needs = {str(n.jornada_id): n for n in result.scalars().all()}
+    assert needs[str(j1.id)].quantity_confirmed == 0
+    assert needs[str(j2.id)].quantity_confirmed == 1

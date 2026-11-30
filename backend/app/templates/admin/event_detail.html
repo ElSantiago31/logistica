@@ -133,9 +133,11 @@
                         <li>Llena las filas (una operador por fila). La columna <strong>NÚMERO CÉDULA</strong> es obligatoria.</li>
                         <li>El nombre del coordinador debe coincidir con los cupos asignados al evento.</li>
                         <li>La columna <strong>ETAPA</strong> (previa, avanzada, evento, desmontaje) define la etapa de la asignación; vacía = evento. La misma persona puede ir en varias etapas (doble turno).</li>
+                        <li id="importJornadaHint" class="hidden">En eventos de varios días, selecciona la jornada: los operadores del archivo quedarán asignados a <strong>ese día</strong> (para otro día, importa de nuevo el mismo Excel).</li>
                         <li>Sube el archivo .xlsx con el botón <strong>Subir y procesar</strong>.</li>
                     </ol>
                 </div>
+                <select id="importJornada" class="w-full border rounded-lg px-3 py-2 text-sm font-medium hidden bg-indigo-50 text-indigo-800" title="Día al que se asignan los operadores del Excel"></select>
                 <div class="flex flex-col sm:flex-row gap-3">
                     <button onclick="downloadTemplate()" class="bg-indigo-600 text-white px-4 py-2.5 rounded-lg hover:bg-indigo-700 text-sm flex-1 text-center">⬇️ Descargar plantilla</button>
                     <label class="bg-green-600 text-white px-4 py-2.5 rounded-lg hover:bg-green-700 text-sm flex-1 text-center cursor-pointer">
@@ -846,6 +848,28 @@ function showImportModal(){
     document.getElementById('importProgress').classList.add('hidden');
     document.getElementById('importFileInput').value='';
     _importSummary=null;
+    // [JORNADAS] selector de día del import: solo en eventos multi-jornada.
+    // Cada import asigna a UN día (para otro día se vuelve a importar el
+    // mismo archivo); default = primera jornada.
+    const jorSel=document.getElementById('importJornada');
+    const jorHint=document.getElementById('importJornadaHint');
+    if(jorSel){
+        if(currentEventJornadas.length>1){
+            jorSel.innerHTML=currentEventJornadas.map(j=>{
+                const d=j.fecha?new Date(j.fecha):null;
+                const ds=d&&!isNaN(d)?d.toLocaleDateString('es-CO',{day:'numeric',month:'short'}):'';
+                const lb=j.label?` ${j.label}`:'';
+                return `<option value="${j.id}">📅 ${ds}${lb}</option>`;
+            }).join('');
+            jorSel.value=currentEventJornadas[0].id;
+            jorSel.classList.remove('hidden');
+            if(jorHint)jorHint.classList.remove('hidden');
+        }else{
+            jorSel.innerHTML='';
+            jorSel.classList.add('hidden');
+            if(jorHint)jorHint.classList.add('hidden');
+        }
+    }
     document.getElementById('importModal').classList.remove('hidden');
 }
 function closeImportModal(){document.getElementById('importModal').classList.add('hidden')}
@@ -891,6 +915,12 @@ async function handleImportFile(ev){
     setImportProgress(0,0,'Subiendo archivo…');
     const fd=new FormData();
     fd.append('file',file);
+    // [JORNADAS] día destino del import (selector del modal, solo visible
+    // en multi-jornada; si está oculto el backend usa la primera jornada).
+    const jorSel=document.getElementById('importJornada');
+    if(jorSel&&!jorSel.classList.contains('hidden')&&jorSel.value){
+        fd.append('jornada_id',jorSel.value);
+    }
     try{
         const res=await fetch(`/api/events/${EVENT_ID}/import-operators`,{
             method:'POST',headers:{'Authorization':'Bearer '+token},body:fd

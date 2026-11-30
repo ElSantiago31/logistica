@@ -724,22 +724,43 @@ async def _load_existing_users_by_doc(db: AsyncSession, doc_numbers: list[str]) 
     return result
 
 
-async def _load_assigned_operators(db: AsyncSession, event_id: uuid.UUID) -> dict:
+async def _load_assigned_operators(
+    db: AsyncSession, event_id: uuid.UUID,
+    jornada_id: uuid.UUID | None = None,
+) -> dict:
     """Carga {(operator_id, stage): role_id} de las asignaciones del evento.
 
     Mantiene la membresía del set original (sin filtro is_active) para no
     cambiar la semántica de detección, pero prefiere el role_id de la fila
     activa cuando hay históricos inactivos. La clave incluye la ETAPA: el
     mismo operador puede tener una asignación por cada etapa (doble turno).
+
+    [JORNADAS] El universo se restringe a la jornada destino del import:
+    la fila de esa jornada + las legacy con jornada NULL (match lenient —
+    creadas antes de las jornadas o por imports previos sin día), para no
+    duplicar operadores al re-importar un evento histórico. Así el mismo
+    operador puede estar asignado en jornadas distintas: cada import solo
+    "ve" la suya.
     """
-    result = await db.execute(
-        text(
-            "SELECT operator_id, role_id, stage, is_active "
-            "FROM event_assignments WHERE event_id = :eid "
-            "ORDER BY is_active DESC"
-        ),
-        {"eid": str(event_id)},
-    )
+    if jornada_id is not None:
+        result = await db.execute(
+            text(
+                "SELECT operator_id, role_id, stage, is_active "
+                "FROM event_assignments WHERE event_id = :eid "
+                "AND (jornada_id = :jid OR jornada_id IS NULL) "
+                "ORDER BY is_active DESC"
+            ),
+            {"eid": str(event_id), "jid": str(jornada_id)},
+        )
+    else:
+        result = await db.execute(
+            text(
+                "SELECT operator_id, role_id, stage, is_active "
+                "FROM event_assignments WHERE event_id = :eid "
+                "ORDER BY is_active DESC"
+            ),
+            {"eid": str(event_id)},
+        )
     out: dict = {}
     for r in result:
         key = (r.operator_id, r.stage or DEFAULT_STAGE)
@@ -754,9 +775,17 @@ async def _load_assigned_operators(db: AsyncSession, event_id: uuid.UUID) -> dic
 
 async def import_operators_from_excel(
     db: AsyncSession, file_bytes: bytes, event_id: uuid.UUID,
+    jornada_id: uuid.UUID | None = None,
     progress_cb=None,
 ) -> ImportSummary:
     """Procesa el Excel completo y devuelve un ImportSummary.
+
+    [JORNADAS] ``jornada_id`` fija el día destino de TODAS las filas: las
+    asignaciones se crean/actualizan en esa jornada y el dedup es por
+    (evento, jornada, etapa) — el mismo operador puede importarse en
+    jornadas distintas del mismo evento. None → primera jornada del evento
+    (convención de assign_operadores); evento sin jornadas → NULL
+    (comportamiento previo).
 
     Flujo:
       1. Lee el Excel.
@@ -797,6 +826,31 @@ async def import_operators_from_excel(
             assigned=0, errors=0, duration_seconds=0.0, rows=[],
         )
 
+    # [JORNADAS] Resolver la jornada destino del import (antes de tocar BD):
+    #   - jornada_id explícito (el router ya validó pertenencia; aquí se
+    #     re-valida defensivamente por si otro caller lo pasa mal).
+    #   - None → primera jornada del evento por orden (misma convención que
+    #     assign_operadores). Evento sin jornadas (edge pre-backfill) → NULL
+    #     = comportamiento previo del import.
+    jor_rows = (await db.execute(text(
+        "SELECT id FROM event_jornadas WHERE event_id = :eid ORDER BY orden"
+    ), {"eid": str(event_id)})).all()
+    if jornada_id is not None:
+        if jornada_id not in {r.id for r in jor_rows}:
+            return ImportSummary(
+                total_rows=0, created=0, existing=0, already_assigned=0,
+                assigned=0, errors=1, duration_seconds=0.0,
+                rows=[ImportRowResult(
+                    row=0, status="error",
+                    message="La jornada indicada no pertenece a este evento",
+                )],
+            )
+        target_jornada_id: uuid.UUID | None = jornada_id
+    elif jor_rows:
+        target_jornada_id = jor_rows[0].id
+    else:
+        target_jornada_id = None
+
     # --- 2. Pre-carga batch ---
     role_map = await _load_role_map(db)
     eps_list = await _load_eps_list(db)
@@ -816,7 +870,7 @@ async def import_operators_from_excel(
                 all_docs.append(d)
 
     existing_users = await _load_existing_users_by_doc(db, list(set(all_docs)))
-    assigned_ops = await _load_assigned_operators(db, event_id)
+    assigned_ops = await _load_assigned_operators(db, event_id, target_jornada_id)
 
     # --- 2a. Pre-validación + pre-hash PARALELO de contraseñas ---
     # bcrypt cuesta ~350ms por operador. Para 1000+ filas nuevas eso son
@@ -958,10 +1012,12 @@ async def import_operators_from_excel(
                 )) or profile_changed
                 coord_changed = await _update_assignment_coordinator(
                     db, event_id, operator_id, coord_op_id, coord_display, stage,
+                    jornada_id=target_jornada_id,
                 )
                 if role_changed:
                     await _update_assignment_role(
                         db, event_id, operator_id, new_role_id, stage,
+                        jornada_id=target_jornada_id,
                     )
                     assigned_ops[(operator_id, stage)] = new_role_id
 
@@ -998,6 +1054,7 @@ async def import_operators_from_excel(
                 await _create_assignment(
                     db, event_id, operator_id, role_id,
                     coord_op_id, coord_display, stage,
+                    jornada_id=target_jornada_id,
                 )
                 assigned_ops[(operator_id, stage)] = role_id
                 existing += 1
@@ -1054,6 +1111,7 @@ async def import_operators_from_excel(
             await _create_assignment(
                 db, event_id, operator_id, role_id,
                 coord_op_id, coord_display, stage,
+                jornada_id=target_jornada_id,
             )
             assigned_ops[(operator_id, stage)] = role_id
             created += 1
@@ -1159,8 +1217,11 @@ async def _create_operator_profile(db, user_id, eps_id, pf_id, clean, role_id) -
     return result.scalar()
 
 
-async def _create_assignment(db, event_id, operator_id, role_id, coord_op_id, coord_display, stage: str = DEFAULT_STAGE):
+async def _create_assignment(db, event_id, operator_id, role_id, coord_op_id, coord_display, stage: str = DEFAULT_STAGE, jornada_id: uuid.UUID | None = None):
     """Crea un EventAssignment con status='confirmed' y datos del coordinador.
+
+    [JORNADAS] ``jornada_id`` fija el día de la asignación (None → NULL =
+    aparece en todas las pestañas de día; solo eventos sin jornadas).
 
     F11 (atribución por referido): si la fila del Excel NO trae coordinador
     (coord_op_id y coord_display vacíos) y el operador tiene referente, el
@@ -1182,12 +1243,12 @@ async def _create_assignment(db, event_id, operator_id, role_id, coord_op_id, co
     now_iso = datetime.now(timezone.utc).isoformat()
     await db.execute(text("""
         INSERT INTO event_assignments (
-            id, event_id, operator_id, role_id, status, stage,
+            id, event_id, operator_id, role_id, status, stage, jornada_id,
             confirmed_at, is_active, reminder_sent,
             programmed_by, admitted_by,
             programmed_by_operator_id, admitted_by_operator_id
         ) VALUES (
-            gen_random_uuid(), :eid, :oid, :rid, 'confirmed', :stage,
+            gen_random_uuid(), :eid, :oid, :rid, 'confirmed', :stage, :jid,
             NOW(), true, false,
             :coord_display, :coord_display,
             :coord_op_id, :coord_op_id
@@ -1198,6 +1259,7 @@ async def _create_assignment(db, event_id, operator_id, role_id, coord_op_id, co
         "oid": str(operator_id),
         "rid": role_id,
         "stage": stage,
+        "jid": str(jornada_id) if jornada_id else None,
         "coord_display": coord_display,
         "coord_op_id": str(coord_op_id) if coord_op_id else None,
     })
@@ -1206,6 +1268,7 @@ async def _create_assignment(db, event_id, operator_id, role_id, coord_op_id, co
 async def _update_assignment_coordinator(
     db, event_id, operator_id, coord_op_id, coord_display,
     stage: str = DEFAULT_STAGE,
+    jornada_id: uuid.UUID | None = None,
 ) -> bool:
     """Actualiza las FKs/strings de coordinador de una asignación existente.
 
@@ -1216,45 +1279,54 @@ async def _update_assignment_coordinator(
     coord_display); nunca deja la FK en NULL si antes tenía valor y el Excel
     no trae coordinador.
 
+    [JORNADAS] Solo toca la asignación de la jornada destino del import
+    (las legacy con jornada NULL cuentan como parte de esa jornada: match
+    lenient). Al actualizar, la fila legacy NULL se normaliza al día
+    destino (COALESCE) para que quede en la pestaña correcta.
+
     Retorna True si aplicó cambios (permite distinguir 'updated' de
     'already_assigned' en el resumen de la importación).
     """
     if not coord_op_id and not coord_display:
         return False
-    res = await db.execute(text("""
+    # [JORNADAS] match lenient + normalización de filas NULL al día destino
+    jor_filter = "AND (jornada_id = :jid OR jornada_id IS NULL)\n          " if jornada_id is not None else ""
+    jor_set = ", jornada_id = COALESCE(jornada_id, :jid)" if jornada_id is not None else ""
+    params = {
+        "eid": str(event_id),
+        "oid": str(operator_id),
+        "stage": stage,
+        "coord_display": coord_display,
+        "coord_op_id": str(coord_op_id) if coord_op_id else None,
+    }
+    if jornada_id is not None:
+        params["jid"] = str(jornada_id)
+    res = await db.execute(text(f"""
         SELECT programmed_by, programmed_by_operator_id
         FROM event_assignments
         WHERE event_id = :eid AND operator_id = :oid AND is_active = true
           AND stage = :stage
+          {jor_filter}
         LIMIT 1
-    """), {
-        "eid": str(event_id),
-        "oid": str(operator_id),
-        "stage": stage,
-    })
+    """), params)
     row = res.first()
     if row is None:
         return False
     if (row.programmed_by or None) == (coord_display or None) and \
             row.programmed_by_operator_id == coord_op_id:
         return False
-    await db.execute(text("""
+    await db.execute(text(f"""
         UPDATE event_assignments
         SET programmed_by = :coord_display,
             admitted_by = :coord_display,
             programmed_by_operator_id = :coord_op_id,
-            admitted_by_operator_id = :coord_op_id
+            admitted_by_operator_id = :coord_op_id{jor_set}
         WHERE event_id = :eid
           AND operator_id = :oid
           AND is_active = true
           AND stage = :stage
-    """), {
-        "eid": str(event_id),
-        "oid": str(operator_id),
-        "coord_display": coord_display,
-        "coord_op_id": str(coord_op_id) if coord_op_id else None,
-        "stage": stage,
-    })
+          {jor_filter}
+    """), params)
     return True
 
 
@@ -1276,21 +1348,31 @@ def _resolve_role_update(current_role_id, role_name, matched_role_id):
     return matched_role_id, matched_role_id != current_role_id
 
 
-async def _update_assignment_role(db, event_id, operator_id, new_role_id, stage: str = DEFAULT_STAGE):
-    """Cambia el cargo (role_id) de la asignación activa de esta etapa."""
-    await db.execute(text("""
-        UPDATE event_assignments
-        SET role_id = :rid
-        WHERE event_id = :eid
-          AND operator_id = :oid
-          AND is_active = true
-          AND stage = :stage
-    """), {
+async def _update_assignment_role(db, event_id, operator_id, new_role_id, stage: str = DEFAULT_STAGE, jornada_id: uuid.UUID | None = None):
+    """Cambia el cargo (role_id) de la asignación activa de esta etapa.
+
+    [JORNADAS] Solo la de la jornada destino del import (legacy NULL
+    incluida; se normaliza al día destino con COALESCE).
+    """
+    jor_filter = "AND (jornada_id = :jid OR jornada_id IS NULL)\n          " if jornada_id is not None else ""
+    jor_set = ", jornada_id = COALESCE(jornada_id, :jid)" if jornada_id is not None else ""
+    params = {
         "eid": str(event_id),
         "oid": str(operator_id),
         "rid": str(new_role_id) if new_role_id else None,
         "stage": stage,
-    })
+    }
+    if jornada_id is not None:
+        params["jid"] = str(jornada_id)
+    await db.execute(text(f"""
+        UPDATE event_assignments
+        SET role_id = :rid{jor_set}
+        WHERE event_id = :eid
+          AND operator_id = :oid
+          AND is_active = true
+          AND stage = :stage
+          {jor_filter}
+    """), params)
 
 
 async def _update_user_fields(db, user_id, clean) -> bool:
@@ -1401,9 +1483,11 @@ async def _recalculate_confirmed_counts(db: AsyncSession, event_id: uuid.UUID) -
     """Recalcula event_staff_needs.quantity_confirmed desde las asignaciones reales.
 
     Cuenta operadores con status IN ('confirmed', 'checked_in') agrupados por
-    rol Y ETAPA (a.stage = esn2.stage), y actualiza el contador de cada cargo.
-    Repara drift histórico (p. ej. cuando los operadores se importaron por
-    Excel sin actualizar el contador).
+    rol, etapa Y JORNADA (a.stage = esn2.stage): cada need por día cuenta
+    solo sus confirmados de ese día. Las asignaciones legacy con jornada
+    NULL cuentan en todas las jornadas (datos de transición previos al
+    import por día). Repara drift histórico (p. ej. cuando los operadores
+    se importaron por Excel sin actualizar el contador).
     """
     await db.execute(text("""
         UPDATE event_staff_needs esn
@@ -1415,6 +1499,7 @@ async def _recalculate_confirmed_counts(db: AsyncSession, event_id: uuid.UUID) -
                 ON a.event_id = esn2.event_id
                 AND a.role_id = esn2.role_id
                 AND a.stage = esn2.stage
+                AND (a.jornada_id = esn2.jornada_id OR a.jornada_id IS NULL)
                 AND a.status IN ('confirmed', 'checked_in')
                 AND a.is_active = true
             WHERE esn2.event_id = :eid

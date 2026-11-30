@@ -52,13 +52,14 @@ class _ImportJob:
     """Estado mutable de un job de importación (no se persiste)."""
 
     __slots__ = (
-        "id", "event_id", "status", "stage", "processed", "total",
+        "id", "event_id", "jornada_id", "status", "stage", "processed", "total",
         "error", "summary", "created_at", "completed_at",
     )
 
-    def __init__(self, event_id):
+    def __init__(self, event_id, jornada_id=None):
         self.id = str(uuid_module.uuid4())
         self.event_id = event_id
+        self.jornada_id = jornada_id  # [JORNADAS] día destino del import
         self.status = "queued"          # queued | running | completed | failed
         self.stage: str | None = None   # hashing | processing
         self.processed = 0
@@ -104,7 +105,8 @@ async def _run_job(job: _ImportJob, file_bytes: bytes) -> None:
 
         async with _session_factory() as db:
             summary = await imp_svc.import_operators_from_excel(
-                db, file_bytes, job.event_id, progress_cb=on_progress,
+                db, file_bytes, job.event_id, job.jornada_id,
+                progress_cb=on_progress,
             )
         job.status = "completed"
         job.summary = summary
@@ -117,9 +119,13 @@ async def _run_job(job: _ImportJob, file_bytes: bytes) -> None:
         _cleanup_old_jobs()
 
 
-def start_import_job(event_id, file_bytes: bytes) -> str:
-    """Crea el job y lanza la tarea en background. Retorna el job_id."""
-    job = _ImportJob(event_id)
+def start_import_job(event_id, file_bytes: bytes, jornada_id=None) -> str:
+    """Crea el job y lanza la tarea en background. Retorna el job_id.
+
+    ``jornada_id`` [JORNADAS]: día destino de la importación (None → el
+    servicio resuelve la primera jornada del evento).
+    """
+    job = _ImportJob(event_id, jornada_id)
     _jobs[job.id] = job
     # create_task queda adjunta al event loop actual (uvicorn, workers=1)
     asyncio.create_task(_run_job(job, file_bytes))
