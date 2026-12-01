@@ -64,13 +64,27 @@ async def get_event(
     user=Depends(get_current_user),
 ):
     """Get event detail."""
+
     if not permissions.can_view_monitoring(user):
-        raise HTTPException(403, "Sin permisos")
+        if user.user_type != "checkin":
+            raise HTTPException(403, "Sin permisos")
+
+        from app.models.events import EventStaffAssignment
+
+        staff_result = await db.execute(
+            select(EventStaffAssignment).where(
+                EventStaffAssignment.event_id == event_id,
+                EventStaffAssignment.user_id == user.id,
+                EventStaffAssignment.staff_role == "checkin",
+                EventStaffAssignment.is_active == True,
+            )
+        )
+        if not staff_result.scalar_one_or_none():
+            raise HTTPException(403, "Sin permisos")
     result = await svc.get_event(db, event_id)
     if not result:
         raise HTTPException(404, "Evento no encontrado")
     return result
-
 
 @router.put("/{event_id}", response_model=EventResponse)
 async def update_event(
