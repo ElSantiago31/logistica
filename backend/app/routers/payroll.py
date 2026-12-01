@@ -261,17 +261,23 @@ async def get_payable_operators(
         str(r.assignment_id): r for r in rec_result.scalars().all() if r.assignment_id
     }
 
-    # [DOBLE TURNO] Cuantas asignaciones checked_in tiene cada operador:
-    # si tiene 2+, cada fila se marca double_shift para que nomina distinga
-    # que son 2 turnos (2 pagos) y no un duplicado.
-    assign_count_by_op: dict[str, int] = {}
+    # [DOBLE TURNO + JORNADAS] Cuántas asignaciones checked_in tiene cada
+    # operador POR JORNADA: solo 2+ en la MISMA jornada (mismo día) es doble
+    # turno (2 turnos/2 pagos ese día), para que nomina distinga que no es
+    # un duplicado. Jornadas distintas = días distintos → cada una es un
+    # turno normal y NO se marca. jornada NULL (eventos legacy de un día)
+    # se agrupa junta (comportamiento previo a las jornadas).
+    assign_count_by_op_jor: dict[tuple[str, str | None], int] = {}
     for _assignment, _operator, _u, _r in rows:
-        _oid = str(_operator.id)
-        assign_count_by_op[_oid] = assign_count_by_op.get(_oid, 0) + 1
+        _jkey = str(_assignment.jornada_id) if _assignment.jornada_id else None
+        _key = (str(_operator.id), _jkey)
+        assign_count_by_op_jor[_key] = assign_count_by_op_jor.get(_key, 0) + 1
 
     operators = []
     for assignment, operator, op_user, role in rows:
         op_id_str = str(operator.id)
+        # [DOBLE TURNO] jornada de esta fila (None = legacy sin jornada)
+        row_jor_id = str(assignment.jornada_id) if assignment.jornada_id else None
         # [JORNADAS] filtro opcional por jornada (día) del evento
         if jornada_id and str(assignment.jornada_id or "") != str(jornada_id):
             continue
@@ -311,13 +317,13 @@ async def get_payable_operators(
             "invoice_number": record.invoice_number if record else None,
             "has_signature": bool(record and record.status in ("signed", "paid")),
             "coordinator_name": coord_name,  # [NÓMINA-V2]
-            # [DOBLE TURNO] Etapa de esta asignacion y flag de doble turno:
-            # el operador aparece en 2 filas (una por etapa) y nomina debe
-            # distinguir que son 2 turnos/2 pagos, no un duplicado.
+            # [DOBLE TURNO] Etapa de esta asignación y flag de doble turno:
+            # solo si el operador tiene 2+ turnos EN ESTA MISMA jornada (mismo
+            # día). Jornadas distintas = días distintos → False.
             "stage": getattr(assignment, "stage", None) or "evento",
-            "double_shift": assign_count_by_op.get(op_id_str, 0) > 1,
+            "double_shift": assign_count_by_op_jor.get((op_id_str, row_jor_id), 0) > 1,
             # [JORNADAS] jornada de esta asignación (para filtro/tabs de nómina)
-            "jornada_id": str(assignment.jornada_id) if assignment.jornada_id else None,
+            "jornada_id": row_jor_id,
             "jornada_label": jor_label or None,
             # Uniformes asignados por intendencia
             "shirt_number": assignment.shirt_number or None,
@@ -1140,13 +1146,17 @@ async def download_planilla_coordinador(
             exc=exc,
         )
 
-    # [DOBLE TURNO] Conteo de asignaciones checked_in por operador: quienes
-    # tienen 2+ se marcan en la planilla impresa (X2 DOBLE TURNO) para que
-    # nomina sepa que esa persona cobra 2 turnos.
-    assign_count_by_op: dict[str, int] = {}
+    # [DOBLE TURNO + JORNADAS] Conteo de asignaciones checked_in por
+    # (operador, jornada): solo quien tiene 2+ en la MISMA jornada (mismo
+    # día) se marca en la planilla impresa (relleno azul = 2 turnos/2 pagos
+    # ese día). Jornadas distintas son días distintos → NO es doble turno.
+    # jornada NULL (eventos legacy de un día) se agrupa junta, preservando
+    # el comportamiento previo a las jornadas.
+    assign_count_by_op_jor: dict[tuple[str, str | None], int] = {}
     for _a, _op, _u, _r in rows:
-        _oid = str(_op.id)
-        assign_count_by_op[_oid] = assign_count_by_op.get(_oid, 0) + 1
+        _jkey = str(_a.jornada_id) if _a.jornada_id else None
+        _key = (str(_op.id), _jkey)
+        assign_count_by_op_jor[_key] = assign_count_by_op_jor.get(_key, 0) + 1
 
     # Construir lista plana de operadores (con su coordinator_name)
     operators: list[dict] = []
@@ -1162,6 +1172,8 @@ async def download_planilla_coordinador(
                 coord_name = area_to_coord[role.area][0]
 
         op_id_str = str(operator.id)
+        # [DOBLE TURNO] jornada de esta fila (None = legacy sin jornada)
+        row_jor_id = str(assignment.jornada_id) if assignment.jornada_id else None
         # Etapa de la asignación (previa/avanzada/evento/desmontaje).
         op_stage = getattr(assignment, "stage", None) or "evento"
         # Tarifa de este turno: rate_applied (congelada al asignar) o la del
@@ -1199,8 +1211,9 @@ async def download_planilla_coordinador(
             # [JORNADAS] jornada de esta asignación (para group_by="jornada")
             "jornada_label": jor_label or "SIN JORNADA",
             "jornada_orden": jor_orden,
-            # Doble turno: 2+ asignaciones checked_in en este evento
-            "double_shift": assign_count_by_op.get(op_id_str, 0) > 1,
+            # Doble turno: 2+ asignaciones checked_in en la MISMA jornada
+            # (mismo día). Jornadas distintas = días distintos → False.
+            "double_shift": assign_count_by_op_jor.get((op_id_str, row_jor_id), 0) > 1,
             # Valor de este turno para la columna L (VALOR) de la planilla.
             "rate": float(shift_rate) if shift_rate is not None else None,
             # Flags para resaltar filas en la planilla impresa:

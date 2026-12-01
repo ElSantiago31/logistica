@@ -517,6 +517,90 @@ async def test_payable_por_jornada(client, pay_env):
 
 
 @pytest.mark.asyncio
+async def test_doble_turno_solo_si_misma_jornada(client, pay_env, db: AsyncSession):
+    """[DOBLE TURNO + JORNADAS] En jornadas distintas NO es doble turno (son
+    días distintos, cada uno un turno normal); doble turno real = 2+
+    asignaciones checked_in en la MISMA jornada (mismo día).
+
+    Regresión: el conteo era por operador sin mirar la jornada y marcaba
+    como doble turno a los multi-día (badge ⚡ en nómina + fila azul en la
+    planilla impresa).
+    """
+    hdr = {"Authorization": f"Bearer {pay_env['token']}"}
+    ev = pay_env["event_id"]
+    base = f"/api/payroll/events/{ev}"
+
+    # --- Caso 1: op de pay_env con check-in en Día 1 Y Día 2 → False ---
+    r = await client.get(f"{base}/payable", headers=hdr)
+    assert r.status_code == 200, r.text
+    ops = r.json()["operators"]
+    assert len(ops) == 2, ops
+    assert all(o["double_shift"] is False for o in ops), ops
+
+    # --- Caso 2: segundo op con 2 etapas en la MISMA jornada → True ---
+    op2 = await _mk_operator(db, "93003")
+    await db.commit()
+    for stage in ("previa", "desmontaje"):
+        r_asg = await client.post(
+            f"/api/events/{ev}/assign",
+            headers=hdr,
+            json={
+                "operator_ids": [str(op2.id)],
+                "jornada_id": pay_env["j1"],
+                "stage": stage,
+                "rate_applied": 120000.0,
+            },
+        )
+        assert r_asg.status_code == 200, r_asg.text
+    # checked_in directo (la nómina consume el status de la asignación)
+    res = await db.execute(
+        select(EventAssignment).where(
+            EventAssignment.event_id == ev,
+            EventAssignment.operator_id == op2.id,
+        )
+    )
+    for a in res.scalars():
+        a.status = "checked_in"
+    await db.commit()
+
+    r2 = await client.get(f"{base}/payable", headers=hdr)
+    assert r2.status_code == 200, r2.text
+    rows = r2.json()["operators"]
+    rows_op1 = [o for o in rows if o["document_number"] == "93002"]
+    rows_op2 = [o for o in rows if o["document_number"] == "93003"]
+    assert len(rows_op1) == 2 and all(o["double_shift"] is False for o in rows_op1)
+    assert len(rows_op2) == 2 and all(o["double_shift"] is True for o in rows_op2)
+    assert all(o["jornada_id"] == pay_env["j1"] for o in rows_op2)
+
+    # --- Caso 3: mismo criterio en el detalle del evento (badge) ---
+    r_as = await client.get(f"/api/events/{ev}/assignments", headers=hdr)
+    assert r_as.status_code == 200, r_as.text
+    asg = r_as.json()
+    asg_op1 = [a for a in asg if a["operator_document_number"] == "93002"]
+    asg_op2 = [a for a in asg if a["operator_document_number"] == "93003"]
+    assert asg_op1 and all(a["double_shift"] is False for a in asg_op1)
+    assert asg_op2 and all(a["double_shift"] is True for a in asg_op2)
+
+    # --- Caso 4: planilla Excel pinta de azul SOLO las filas de doble turno ---
+    r_pl = await client.get(
+        f"{base}/planilla-coordinador?group_by=none&sort_by=document&format=xlsx",
+        headers=hdr,
+    )
+    assert r_pl.status_code == 200, r_pl.text
+    wb = _openpyxl.load_workbook(_io.BytesIO(r_pl.content))
+    ws = wb.worksheets[0]
+    docs = [ws.cell(row=rr, column=5).value for rr in range(9, 29)]  # col E = cédula
+    assert "93002" in docs and "93003" in docs, docs
+    for rr in range(9, 29):
+        doc = ws.cell(row=rr, column=5).value
+        rgb = ws.cell(row=rr, column=2).fill.start_color.rgb or ""
+        if doc == "93003":
+            assert "DBEAFE" in rgb, f"fila {rr} debió venir azul (doble turno)"
+        elif doc == "93002":
+            assert "DBEAFE" not in rgb, f"fila {rr} NO debía venir azul (días distintos)"
+
+
+@pytest.mark.asyncio
 async def test_planilla_group_por_jornada(client, pay_env):
     """planilla group_by=jornada: una hoja por día (orden cronológico) con el
     operador en ambas; filtro jornada_id la reduce a ese día."""

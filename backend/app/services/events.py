@@ -1033,14 +1033,17 @@ async def get_assignments(db: AsyncSession, event_id: uuid.UUID) -> List[dict]:
         .order_by(EventAssignment.status, EventAssignment.invited_at)
     )
 
-    # Operadores con ≥2 etapas distintas en este evento (doble turno).
+    # [DOBLE TURNO + JORNADAS] Operadores con ≥2 etapas distintas EN LA MISMA
+    # jornada (mismo día) → doble turno real (2 turnos/2 pagos ese día).
+    # Jornadas distintas son días distintos → NO se marca. jornada NULL
+    # (eventos legacy de un solo día) se agrupa junta: comportamiento previo.
     multi_r = await db.execute(
-        select(EventAssignment.operator_id)
+        select(EventAssignment.operator_id, EventAssignment.jornada_id)
         .where(EventAssignment.event_id == event_id)
-        .group_by(EventAssignment.operator_id)
+        .group_by(EventAssignment.operator_id, EventAssignment.jornada_id)
         .having(func.count(func.distinct(EventAssignment.stage)) >= 2)
     )
-    multi_stage_ops = {row[0] for row in multi_r.all()}
+    multi_stage_jor = {(row[0], row[1]) for row in multi_r.all()}
 
     items = []
     for a, op, user, role in result.all():
@@ -1059,7 +1062,7 @@ async def get_assignments(db: AsyncSession, event_id: uuid.UUID) -> List[dict]:
             "rate_applied": a.rate_applied,
             "stage": a.stage or DEFAULT_STAGE,
             "jornada_id": a.jornada_id,
-            "double_shift": a.operator_id in multi_stage_ops,
+            "double_shift": (a.operator_id, a.jornada_id) in multi_stage_jor,
             "operator_first_name": user.first_name if user else None,
             "operator_last_name": user.last_name if user else None,
             "operator_document_number": user.document_number if user else None,
