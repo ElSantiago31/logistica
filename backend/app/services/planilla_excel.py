@@ -212,11 +212,11 @@ _EMU_PER_PX = 9525
 # Alto de fila (en puntos) de las filas de datos (casillas de la planilla).
 # La plantilla traía 57.75pt; se sube a 63pt para que las casillas —incluida
 # la de FIRMA— queden más grandes al imprimir y sea fácil firmar.
-DATA_ROW_HEIGHT_PT = 63
+DATA_ROW_HEIGHT_PT = 57
 # Alto de fila (en puntos) cuando la fila lleva una firma embebida.
 # Igual al alto de datos para que la firma ocupe bien la casilla sin
 # encoger la fila.
-_SIGNATURE_ROW_HEIGHT_PT = 63
+_SIGNATURE_ROW_HEIGHT_PT = 57
 
 
 def _decode_signature(signature_data: str | None) -> bytes | None:
@@ -572,7 +572,7 @@ def apply_print_setup(wb) -> None:
         #            más espacio a las casillas)
         #   resto  = 0.39" ≈ 1 cm
         ws.page_margins = PageMargins(
-            left=0.39, right=0.39, top=0.98, bottom=0.2,
+            left=0.39, right=0.39, top=0.75, bottom=0.2,
             header=0.2, footer=0.2,
         )
         # Centrado horizontal en la página
