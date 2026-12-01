@@ -79,7 +79,10 @@ async def get_event(
                 EventStaffAssignment.is_active == True,
             )
         )
-        if not staff_result.scalar_one_or_none():
+        # scalars().first() en vez de scalar_one_or_none(): si por anomalía
+        # de datos hubiera filas duplicadas, degradar a 403 y no a un 500
+        # (MultipleResultsFound).
+        if staff_result.scalars().first() is None:
             raise HTTPException(403, "Sin permisos")
     result = await svc.get_event(db, event_id)
     if not result:

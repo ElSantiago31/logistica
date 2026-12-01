@@ -18,7 +18,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.events import Event, EventAssignment
+from app.models.events import Event, EventAssignment, EventStaffAssignment
 from app.models.operators import Operator
 from app.models.payroll import PayrollRecord
 from app.models.users import User
@@ -225,3 +225,54 @@ async def test_checkin_can_status_and_planilla(client: AsyncClient, nomina_setup
         headers=_h(token),
     )
     assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_checkin_can_get_event_with_staff_assignment(
+    client: AsyncClient, nomina_setup, db: AsyncSession
+):
+    """[ROL CHECKIN] GET /api/events/{id} → 200 con asignación staff activa.
+
+    Regresión del fix "el rol checkin puede descargar la nómina": la página
+    de nómina hace GET del evento; sin asignación staff activa el rol
+    checkin recibía 403 y no podía llegar a la planilla.
+    """
+    event, _, checkin_user, _ = nomina_setup
+    db.add(EventStaffAssignment(
+        event_id=event.id, user_id=checkin_user.id,
+        staff_role="checkin", is_active=True,
+    ))
+    await db.commit()
+
+    token = await _login(client, checkin_user.document_number)
+    resp = await client.get(f"/api/events/{event.id}", headers=_h(token))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == str(event.id)
+
+
+@pytest.mark.asyncio
+async def test_checkin_cannot_get_event_without_staff_assignment(
+    client: AsyncClient, nomina_setup
+):
+    """Sin asignación staff el rol checkin sigue recibiendo 403."""
+    event, _, checkin_user, _ = nomina_setup
+    token = await _login(client, checkin_user.document_number)
+    resp = await client.get(f"/api/events/{event.id}", headers=_h(token))
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_checkin_cannot_get_event_with_inactive_assignment(
+    client: AsyncClient, nomina_setup, db: AsyncSession
+):
+    """Una asignación staff INACTIVA no da acceso al detalle del evento."""
+    event, _, checkin_user, _ = nomina_setup
+    db.add(EventStaffAssignment(
+        event_id=event.id, user_id=checkin_user.id,
+        staff_role="checkin", is_active=False,
+    ))
+    await db.commit()
+
+    token = await _login(client, checkin_user.document_number)
+    resp = await client.get(f"/api/events/{event.id}", headers=_h(token))
+    assert resp.status_code == 403
