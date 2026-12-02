@@ -745,6 +745,24 @@ function _isJornadaAll() { return _isMultiJornada() && _activeJornadaId === '__a
 // Id de jornada para el payload del check-in. Con "Todas" → null (el backend
 // resuelve por fecha); evento de un día → null (resuelve la única).
 function _activeJornada() { return _isMultiJornada() && !_isJornadaAll() ? (_activeJornadaId || (eventJornadas[0] && eventJornadas[0].id)) : null; }
+// [JORNADA CERRADA] Fecha YYYY-MM-DD en hora Colombia (en-CA = ISO, orden
+// lexicográfico seguro). Jornada cerrada = su día es ANTERIOR a hoy: el
+// backend ya no acepta check-ins de días pasados (solo queda consulta).
+function _ymdBogota(d) { return d.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }); }
+function _jornadaYmd(j) {
+    if (!j || !j.fecha) return '';
+    const d = new Date(j.fecha);
+    return isNaN(d) ? '' : _ymdBogota(d);
+}
+function _jornadaClosed(j) {
+    const ymd = _jornadaYmd(j);
+    return !!ymd && ymd < _ymdBogota(new Date());
+}
+function _activeJornadaClosed() {
+    if (!_isMultiJornada() || _isJornadaAll()) return false;
+    const j = (eventJornadas || []).find(x => x.id === _activeJornadaId);
+    return _jornadaClosed(j);
+}
 // Label corto de una jornada: "Día 1 · 16 nov."
 function _jornadaLabel(j) {
     if (!j) return '';
@@ -756,15 +774,16 @@ function _jornadaLabelById(id) {
     const j = (eventJornadas || []).find(x => x.id === id);
     return j ? _jornadaLabel(j) : '';
 }
-// Jornada por defecto al cargar: la de HOY (hora Colombia) o la primera.
+// Jornada por defecto al cargar: la de HOY (hora Colombia); si hoy no tiene
+// jornada, la primera abierta (futura); si todas finalizaron, la última
+// (queda como solo-consulta).
 function _defaultJornada() {
     if (!eventJornadas.length) return null;
-    const today = new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota' });
-    const hit = eventJornadas.find(j => {
-        const d = j.fecha ? new Date(j.fecha) : null;
-        return (d && !isNaN(d)) && d.toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) === today;
-    });
-    return (hit || eventJornadas[0]).id;
+    const today = _ymdBogota(new Date());
+    const hit = eventJornadas.find(j => _jornadaYmd(j) === today);
+    if (hit) return hit.id;
+    const open = eventJornadas.find(j => _jornadaYmd(j) >= today);
+    return (open || eventJornadas[eventJornadas.length - 1]).id;
 }
 function _renderJornadaBar() {
     const bar = document.getElementById('jornada-bar');
@@ -783,11 +802,18 @@ function _renderJornadaBar() {
         class="jornada-btn px-4 py-1.5 rounded-lg text-sm border transition ${allCls}">📅 Todas</button>`;
     wrap.innerHTML = allBtn + eventJornadas.map(j => {
         const active = j.id === jid;
-        const cls = active
-            ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-            : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400';
-        return `<button type="button" data-jornada="${j.id}" onclick="selectJornada('${j.id}')"
-            class="jornada-btn px-4 py-1.5 rounded-lg text-sm border transition ${cls}">${_jornadaLabel(j)}</button>`;
+        // [JORNADA CERRADA] Día ya finalizado: sigue clicable para CONSULTAR
+        // los ingresos de ese día, pero el check-in está bloqueado (backend).
+        const closed = _jornadaClosed(j);
+        const cls = closed
+            ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-default'
+            : (active
+                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400');
+        const lock = closed ? '🔒 ' : '';
+        const title = closed ? ' title="Jornada finalizada: solo consulta, ya no se pueden registrar check-ins de este día"' : '';
+        return `<button type="button" data-jornada="${j.id}" onclick="selectJornada('${j.id}')" ${title}
+            class="jornada-btn px-4 py-1.5 rounded-lg text-sm border transition ${cls}">${lock}${_jornadaLabel(j)}</button>`;
     }).join('');
 }
 // Cambia la jornada activa: los check-in se registran en ese día y el
@@ -1439,6 +1465,14 @@ let _retryingOverquota = false;  // true al reintentar un check-in bloqueado por
 
 async function doCheckIn() {
     if (!currentOperator) return;
+
+    // [JORNADA CERRADA] Jornada de un día ya finalizado: el backend la
+    // rechaza (400). Abortar con mensaje claro sin gastar la llamada.
+    if (_activeJornadaClosed()) {
+        _showToast('🔒 ' + (_jornadaLabelById(_activeJornadaId) || 'La jornada') +
+            ' ya finalizó: no se pueden registrar check-ins de días anteriores', 'error');
+        return;
+    }
 
     // checkin no puede setear indumentaria — enviar vacío
     const canUniform = _canManageUniform();

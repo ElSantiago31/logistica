@@ -247,8 +247,10 @@ async def test_checkin_un_registro_por_jornada(client, jor_env, db):
     op_id = str(jor_env["operator"].id)
     base = f"/api/sync/events/{jor_env['event_id']}/check-in"
 
-    # Día 1 y Día 2: dos check-ins → dos logs
-    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+    # [JORNADA CERRADA] la jornada de AYER ya no acepta check-ins: usar hoy
+    # y mañana (ambas abiertas).
+    # Dos check-ins → dos logs (un registro POR jornada)
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
         r = await client.post(base, headers=hdr, json={
             "operator_id": op_id, "jornada_id": jid, "method": "manual",
         })
@@ -257,7 +259,7 @@ async def test_checkin_un_registro_por_jornada(client, jor_env, db):
         select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
     )).scalars().all()
     assert len(logs) == 2
-    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_hoy"], jor_env["j_manana"]}
 
     # Repetir MISMA jornada → reconcile (200) sin crear un tercer log
     again = await client.post(base, headers=hdr, json={
@@ -288,6 +290,72 @@ async def test_checkin_jornada_invalida(client, jor_env, db):
 
 
 @pytest.mark.asyncio
+async def test_checkin_jornada_pasada_rechazada(client, jor_env, db):
+    """[JORNADA CERRADA] Check-in online en una jornada de un día ANTERIOR
+    → 400 "ya finalizó" (hoy 02/12 → la jornada del 01/12 no acepta más
+    ingresos). Hoy y mañana siguen abiertas. En el batch offline: un
+    registro hecho a su hora (ayer) y sincronizado después SÍ pasa; uno
+    que reclame HOY la jornada de ayer se rechaza (failed)."""
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    ev = jor_env["event_id"]
+    base = f"/api/sync/events/{ev}/check-in"
+
+    # Asignar a las 3 jornadas (incluida la de ayer)
+    for jid in (jor_env["j_ayer"], jor_env["j_hoy"], jor_env["j_manana"]):
+        r_asg = await client.post(
+            f"/api/events/{ev}/assign",
+            headers=hdr,
+            json={"operator_ids": [op_id], "jornada_id": jid},
+        )
+        assert r_asg.status_code == 200, r_asg.text
+
+    # Online: jornada de AYER → 400 con mensaje claro
+    r_past = await client.post(base, headers=hdr, json={
+        "operator_id": op_id, "jornada_id": jor_env["j_ayer"], "method": "manual",
+    })
+    assert r_past.status_code == 400, r_past.text
+    assert "ya finalizó" in r_past.json()["detail"], r_past.text
+    # Sin log creado para la jornada pasada
+    logs_ayer = (await db.execute(
+        select(AttendanceLog).where(
+            AttendanceLog.operator_id == jor_env["operator"].id,
+            AttendanceLog.jornada_id == uuid.UUID(jor_env["j_ayer"]),
+        )
+    )).scalars().all()
+    assert logs_ayer == []
+
+    # Online: HOY → 200 (abierta)
+    r_today = await client.post(base, headers=hdr, json={
+        "operator_id": op_id, "jornada_id": jor_env["j_hoy"], "method": "manual",
+    })
+    assert r_today.status_code == 200, r_today.text
+
+    # Offline (batch): registro de AYER a su hora (sync tardío) → OK;
+    # registro de HOY para la jornada de AYER → rechazado.
+    ayer_iso = _co_day_at(-1, hour=10).astimezone(timezone.utc).isoformat()
+    ahora_iso = datetime.now(timezone.utc).isoformat()
+    r_batch = await client.post("/api/sync/attendance", headers=hdr, json={
+        "records": [
+            {  # hecho ayer a las 10:00 para la jornada de ayer → válido
+                "event_id": ev, "operator_id": op_id,
+                "check_in_time": ayer_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_ayer"],
+            },
+            {  # hecho HOY para la jornada de ayer → inconsistente → failed
+                "event_id": ev, "operator_id": op_id,
+                "check_in_time": ahora_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_ayer"],
+            },
+        ],
+    })
+    assert r_batch.status_code == 200, r_batch.text
+    body = r_batch.json()
+    assert body["synced"] == 1, body
+    assert body["failed"] == 1, body
+
+
+@pytest.mark.asyncio
 async def test_batch_offline_por_jornada(client, jor_env, db):
     """Batch offline con jornada_id: synced por jornada + dup mismo lote → failed."""
     hdr = {"Authorization": f"Bearer {jor_env['token']}"}
@@ -298,20 +366,20 @@ async def test_batch_offline_por_jornada(client, jor_env, db):
         "/api/sync/attendance",
         headers=hdr,
         json={"records": [
-            {   # Día 1 → ok
-                "event_id": jor_env["event_id"], "operator_id": op_id,
-                "check_in_time": now_iso, "check_in_method": "manual",
-                "jornada_id": jor_env["j_ayer"],
-            },
-            {   # Día 2 → ok (otro día = otro registro)
+            {   # Hoy → ok
                 "event_id": jor_env["event_id"], "operator_id": op_id,
                 "check_in_time": now_iso, "check_in_method": "manual",
                 "jornada_id": jor_env["j_hoy"],
             },
-            {   # Día 1 otra vez → dup dentro del lote
+            {   # Mañana → ok (otro día = otro registro; aún no es pasada)
                 "event_id": jor_env["event_id"], "operator_id": op_id,
                 "check_in_time": now_iso, "check_in_method": "manual",
-                "jornada_id": jor_env["j_ayer"],
+                "jornada_id": jor_env["j_manana"],
+            },
+            {   # Hoy otra vez → dup dentro del lote
+                "event_id": jor_env["event_id"], "operator_id": op_id,
+                "check_in_time": now_iso, "check_in_method": "manual",
+                "jornada_id": jor_env["j_hoy"],
             },
         ]},
     )
@@ -323,7 +391,7 @@ async def test_batch_offline_por_jornada(client, jor_env, db):
     logs = (await db.execute(
         select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
     )).scalars().all()
-    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_hoy"], jor_env["j_manana"]}
 
 
 @pytest.mark.asyncio
@@ -356,7 +424,8 @@ async def test_csv_filtro_jornada(client, jor_env, db):
     """attendance-log.csv?jornada_id= filtra los ingresos de esa jornada."""
     hdr = {"Authorization": f"Bearer {jor_env['token']}"}
     op_id = str(jor_env["operator"].id)
-    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+    # [JORNADA CERRADA] la jornada de ayer no acepta check-ins: hoy y mañana
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
         r = await client.post(
             f"/api/sync/events/{jor_env['event_id']}/check-in",
             headers=hdr,
@@ -372,12 +441,12 @@ async def test_csv_filtro_jornada(client, jor_env, db):
 
     r_j1 = await client.get(
         f"/api/sync/events/{jor_env['event_id']}/attendance-log.csv"
-        f"?jornada_id={jor_env['j_ayer']}",
+        f"?jornada_id={jor_env['j_hoy']}",
         headers=hdr,
     )
     assert r_j1.status_code == 200, r_j1.text
     lines_j1 = [ln for ln in r_j1.text.strip().splitlines() if ln.strip()]
-    assert len(lines_j1) == 2  # header + 1 (solo Día 1)
+    assert len(lines_j1) == 2  # header + 1 (solo esa jornada)
 
 
 @pytest.mark.asyncio
@@ -875,9 +944,10 @@ async def test_cupo_coordinador_por_persona_no_por_jornada(client, jor_env, db):
         )
         assert r.status_code == 200, r.text
 
-    # Check-in en las 3 jornadas bajo XIMENA: NINGUNA debe bloquearse
-    # (la persona ya ocupa su único cupo; re-ingerlarla otro día no consume otro)
-    for jid in (jor_env["j_ayer"], jor_env["j_hoy"], jor_env["j_manana"]):
+    # Check-in en las jornadas ABIERTAS (hoy y mañana; la de ayer ya está
+    # cerrada y el backend la rechaza) bajo XIMENA: NINGUNA debe bloquearse
+    # (la persona ya ocupa su único cupo; re-ingresarla otro día no consume otro)
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
         r = await client.post(
             f"/api/sync/events/{ev_id}/check-in",
             headers=hdr,
@@ -952,7 +1022,7 @@ async def test_csv_jornada_inexistente_vacio(client, jor_env):
         f"/api/sync/events/{jor_env['event_id']}/check-in",
         headers=hdr,
         json={"operator_id": str(jor_env["operator"].id),
-              "jornada_id": jor_env["j_ayer"], "method": "manual"},
+              "jornada_id": jor_env["j_hoy"], "method": "manual"},
     )
     assert r_ci.status_code == 200, r_ci.text
     r = await client.get(
@@ -1082,7 +1152,7 @@ async def test_checkin_una_vez_por_dia_todas_jornadas(client, jor_env, db):
         json={"operator_ids": [op_id], "todas_jornadas": True},
     )
     assert r0.status_code == 200, r0.text
-    for jid in (jor_env["j_ayer"], jor_env["j_hoy"]):
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
         r = await client.post(
             f"/api/sync/events/{jor_env['event_id']}/check-in",
             headers=hdr,
@@ -1092,12 +1162,12 @@ async def test_checkin_una_vez_por_dia_todas_jornadas(client, jor_env, db):
     logs = (await db.execute(
         select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
     )).scalars().all()
-    assert {str(l.jornada_id) for l in logs} == {jor_env["j_ayer"], jor_env["j_hoy"]}
-    # Repetir el día 1 → reconcile (200, mismo log, sin duplicar)
+    assert {str(l.jornada_id) for l in logs} == {jor_env["j_hoy"], jor_env["j_manana"]}
+    # Repetir la jornada de hoy → reconcile (200, mismo log, sin duplicar)
     r_dup = await client.post(
         f"/api/sync/events/{jor_env['event_id']}/check-in",
         headers=hdr,
-        json={"operator_id": op_id, "jornada_id": jor_env["j_ayer"], "method": "manual"},
+        json={"operator_id": op_id, "jornada_id": jor_env["j_hoy"], "method": "manual"},
     )
     assert r_dup.status_code == 200, r_dup.text
     assert r_dup.json().get("reconciled") is True
@@ -1108,7 +1178,7 @@ async def test_checkin_una_vez_por_dia_todas_jornadas(client, jor_env, db):
     # Cada asignación quedó checked_in en SU jornada
     asgs = await _assignments_of(db, jor_env["event_id"], jor_env["operator"].id)
     checked = {str(a.jornada_id) for a in asgs if a.status == "checked_in"}
-    assert checked == {jor_env["j_ayer"], jor_env["j_hoy"]}
+    assert checked == {jor_env["j_hoy"], jor_env["j_manana"]}
 
 
 @pytest.mark.asyncio

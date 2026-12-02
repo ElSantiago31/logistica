@@ -58,6 +58,14 @@ async def _resolve_checkin_jornada(db, event_id, jornada_raw, at=None):
     Prioridad: jornada_id del payload (validada contra el evento) > única
     jornada del evento > jornada cuya fecha (hora Colombia) coincide con
     ``at`` (default: ahora; el batch offline pasa el check_in_time real).
+
+    [JORNADA CERRADA] La jornada resuelta no puede ser de un día ANTERIOR
+    al del check-in: online ``at`` = ahora → las jornadas pasadas quedan
+    cerradas y ya no aceptan ingresos (ej. hoy 02/12, jornada del 01/12 →
+    400). El offline pasa el tiempo real del registro, así que un check-in
+    hecho a su hora y sincronizado después SÍ pasa; uno cuya fecha sea
+    posterior a la jornada se rechaza como inconsistente.
+
     Devuelve (jornada, error): error != None → el llamador responde 400.
     Evento sin jornadas (edge pre-backfill) → (None, None) → jornada NULL
     (comportamiento pre-jornadas, retrocompatible).
@@ -71,22 +79,41 @@ async def _resolve_checkin_jornada(db, event_id, jornada_raw, at=None):
         .order_by(EventJornada.orden)
     )
     jornadas = jor_r.scalars().all()
+
+    def _jor_date(j):
+        f = j.fecha
+        return f.astimezone(co_tz).date() if f.tzinfo else f.date()
+
+    ref = at or datetime.now(co_tz)
+    ref_date = ref.astimezone(co_tz).date() if ref.tzinfo else ref.date()
+
+    def _closed_err(j) -> str:
+        label = (j.label or "Jornada").strip()
+        return (
+            f"La jornada {label} ({_jor_date(j).strftime('%d/%m/%Y')}) ya finalizó: "
+            "no se pueden registrar check-ins de días anteriores"
+        )
+
     jid = _to_uuid(jornada_raw)
     if jid:
         for j in jornadas:
             if j.id == jid:
+                # [JORNADA CERRADA] jornada explícita de un día anterior al
+                # del check-in → rechazar (online: días pasados; offline:
+                # fecha del registro posterior a la jornada).
+                if _jor_date(j) < ref_date:
+                    return None, _closed_err(j)
                 return j, None
         return None, "La jornada indicada no pertenece a este evento"
     if len(jornadas) == 1:
-        return jornadas[0], None
+        j = jornadas[0]
+        if _jor_date(j) < ref_date:
+            return None, _closed_err(j)
+        return j, None
     if not jornadas:
         return None, None
-    ref = at or datetime.now(co_tz)
-    ref_date = ref.astimezone(co_tz).date() if ref.tzinfo else ref.date()
     for j in jornadas:
-        f = j.fecha
-        j_date = f.astimezone(co_tz).date() if f.tzinfo else f.date()
-        if j_date == ref_date:
+        if _jor_date(j) == ref_date:
             return j, None
     return None, "Evento multi-jornada: ninguna jornada coincide con la fecha; especifica jornada_id"
 
