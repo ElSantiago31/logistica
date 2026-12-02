@@ -2625,8 +2625,9 @@ function showCoordinatorDetail(coordinatorName) {
     titleEl.textContent = coordinatorName || 'Coordinador';
 
     // Filtrar assignments: admitted_by == coordinador Y status == checked_in
-    // en la etapa activa (los cupos de las tarjetas responden a esa etapa)
-    const checkedIn = (eventAssignments || [])
+    // en la etapa y la JORNADA activas (las tarjetas de cupos responden a
+    // ese mismo ámbito: cada día es distinto)
+    const checkedIn = _visibleAssignments()
         .filter(a => (a.admitted_by || '').trim().toUpperCase() === coordKey &&
             a.status === 'checked_in' && _inActiveStage(a))
         .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
@@ -2662,7 +2663,15 @@ async function pollQuotas() {
         const t = setTimeout(() => controller.abort(), 5000);
         // [ETAPAS] Los cupos responden a la etapa activa (botón superior)
         const fStage = _stageFilter();
-        const qs = fStage ? `?stage=${encodeURIComponent(fStage)}` : '';
+        // [JORNADAS] y a la jornada activa: cada día es DISTINTO — la
+        // tarjeta muestra el conteo de ESA jornada (el cupo arranca
+        // completo cada día). Con "Todas" (o evento de un día) el
+        // consolidado del evento por personas distintas.
+        const fJor = (_isMultiJornada() && !_isJornadaAll()) ? _activeJornada() : null;
+        const params = [];
+        if (fStage) params.push(`stage=${encodeURIComponent(fStage)}`);
+        if (fJor) params.push(`jornada_id=${encodeURIComponent(fJor)}`);
+        const qs = params.length ? `?${params.join('&')}` : '';
         const resp = await Auth.apiFetch(`/api/sync/events/${EVENT_ID}/coordinator-quotas${qs}`, {
             headers: authHeaders(),
             cache: 'no-store',

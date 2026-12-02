@@ -407,12 +407,18 @@ async def _get_event_staff_needs(db: AsyncSession, event_id: uuid.UUID, stage: s
     return out
 
 
-async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: str | None = None):
+async def _get_coordinator_quotas(
+    db: AsyncSession, event_id: uuid.UUID, stage: str | None = None,
+    jornada_id: uuid.UUID | None = None,
+):
     """Retorna cupos por coordinador con conteo en vivo.
 
-    [JORNADAS] Los conteos son de PERSONAS (operadores distintos): la misma
-    persona con check-in en varias jornadas del evento consume UN solo cupo
-    (tiene una asignación por día, pero no debe contar varias veces).
+    [JORNADAS] Cada jornada es DISTINTA: con ``jornada_id`` los conteos
+    (checked_in / programmed / cedidos) responden a ESA jornada (día) — el
+    cupo de un coordinador se consume APARTE por día: la gente que ingresó
+    el Día 1 NO ocupa el cupo del Día 2. Sin ``jornada_id`` (vista "Todas"
+    o evento de un día) se consolida por PERSONAS (operadores distintos)
+    en todo el evento: la misma persona en varias jornadas cuenta UNA vez.
 
     Estructura por coordinador:
       coordinator: nombre en MAYÚSCULAS
@@ -433,8 +439,9 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     result = await db.execute(quotas_q)
     quotas = result.scalars().all()
 
-    # Conteo en vivo (checked_in por admitted_by) — [JORNADAS] OPERADORES
-    # distintos: una persona con check-in en varios días cuenta UNA vez.
+    # Conteo en vivo (checked_in por admitted_by) — [JORNADAS] POR JORNADA
+    # con jornada_id (cada día cuenta aparte); sin filtro, por PERSONAS
+    # distintas en todo el evento.
     counts_q = (
         select(
             EventAssignment.admitted_by,
@@ -449,11 +456,13 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     )
     if stage:
         counts_q = counts_q.where(EventAssignment.stage == stage)
+    if jornada_id is not None:
+        counts_q = counts_q.where(EventAssignment.jornada_id == jornada_id)
     counts_result = await db.execute(counts_q)
     checked_in_counts = {row.admitted_by: row.cnt for row in counts_result.all()}
 
     # Conteo programmed (todos los que programó, sin importar check-in) —
-    # [JORNADAS] también por persona (operador distinto).
+    # mismo criterio de jornada.
     prog_q = (
         select(
             EventAssignment.programmed_by,
@@ -467,13 +476,15 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
     )
     if stage:
         prog_q = prog_q.where(EventAssignment.stage == stage)
+    if jornada_id is not None:
+        prog_q = prog_q.where(EventAssignment.jornada_id == jornada_id)
     prog_result = await db.execute(prog_q)
     programmed_counts = {row.programmed_by: row.cnt for row in prog_result.all()}
 
     # --- Conteo de cesiones: operadores checked_in cuyo admitted_by !=
     # programmed_by (fueron cedidos por otro coordinador). ---
     # Estructura: {admitted_by: {programmed_by_original: count}}
-    ceded_result = await db.execute(
+    ceded_q = (
         select(
             EventAssignment.admitted_by,
             EventAssignment.programmed_by,
@@ -488,6 +499,9 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
         )
         .group_by(EventAssignment.admitted_by, EventAssignment.programmed_by)
     )
+    if jornada_id is not None:
+        ceded_q = ceded_q.where(EventAssignment.jornada_id == jornada_id)
+    ceded_result = await db.execute(ceded_q)
     ceded_map: dict[str, dict[str, int]] = {}
     for row in ceded_result.all():
         admitted = (row.admitted_by or "").strip().upper()
@@ -520,14 +534,17 @@ async def _get_coordinator_quotas(db: AsyncSession, event_id: uuid.UUID, stage: 
 async def _check_coordinator_quota(
     db: AsyncSession, event_id: uuid.UUID, coordinator: str,
     exclude_operator_id: uuid.UUID | None = None,
+    jornada_id: uuid.UUID | None = None,
 ):
     """Verifica si un coordinador tiene cupo disponible.
 
-    [JORNADAS] El cupo cuenta PERSONAS (operadores distintos), no check-ins:
-    la misma persona con asignación/check-in en varias jornadas del evento
-    consume UN solo cupo. ``exclude_operator_id`` saca al propio operador del
-    conteo: su re-check-in en otra jornada (o su transferencia a este
-    coordinador) no consume un cupo nuevo.
+    [JORNADAS] Cada jornada es DISTINTA: el cupo cuenta PERSONAS (operadores
+    distintos) ingresadas bajo este coordinador EN ESA jornada — cada día
+    arranca con el cupo completo (la gente del Día 1 no ocupa el cupo del
+    Día 2). Sin ``jornada_id`` (evento legacy de un día) cuenta todo el
+    evento. ``exclude_operator_id`` saca al propio operador del conteo: su
+    re-check-in en otra jornada (o su transferencia a este coordinador) no
+    consume un cupo nuevo de persona.
 
     Returns:
         (ok: bool, message: str, quota_info: dict|None)
@@ -549,6 +566,7 @@ async def _check_coordinator_quota(
         return True, "", None
 
     # [JORNADAS] operadores DISTINTOS ya ingresados bajo este coordinador
+    # en ESTA jornada (cada día es distinto)
     count_q = (
         select(func.count(func.distinct(EventAssignment.operator_id)))
         .where(
@@ -557,6 +575,8 @@ async def _check_coordinator_quota(
             func.upper(EventAssignment.admitted_by) == coord,
         )
     )
+    if jornada_id is not None:
+        count_q = count_q.where(EventAssignment.jornada_id == jornada_id)
     if exclude_operator_id is not None:
         count_q = count_q.where(EventAssignment.operator_id != exclude_operator_id)
     count_result = await db.execute(count_q)
@@ -1061,13 +1081,16 @@ async def check_in(
                 assignment.admitted_by = assignment.programmed_by
 
             # --- Validar cupo del coordinador (admitted_by) ---
-            # [JORNADAS] excluye al propio operador: su re-check-in en otra
-            # jornada NO consume otro cupo (cuenta personas, no días).
+            # [JORNADAS] el cupo es POR JORNADA: se cuentan las personas de
+            # ESTE día (cada jornada arranca con el cupo completo). Se
+            # excluye al propio operador (su re-check-in de otro día ya
+            # tiene su propio conteo en esa jornada).
             target_coord = assignment.admitted_by or assignment.programmed_by
             if target_coord:
                 ok, msg, info = await _check_coordinator_quota(
                     db, event_id, target_coord,
                     exclude_operator_id=assignment.operator_id,
+                    jornada_id=jornada_id_res,
                 )
                 if not ok and force_overquota:
                     # Confirmado por el usuario en el front: registrar en sobrecupo.
@@ -1079,7 +1102,9 @@ async def check_in(
                     overquota_coord = target_coord
                 elif not ok:
                     # Listar coordinadores con cupo disponible para sugerir
-                    suggestions = await _suggest_available_coordinators(db, event_id)
+                    suggestions = await _suggest_available_coordinators(
+                        db, event_id, jornada_id=jornada_id_res
+                    )
                     raise HTTPException(
                         409,
                         detail={
@@ -1149,9 +1174,15 @@ async def check_in(
     return {"status": "checked_in", "log_id": str(log.id), "overquota": overquota}
 
 
-async def _suggest_available_coordinators(db: AsyncSession, event_id: uuid.UUID):
-    """Lista coordinadores con cupo disponible para sugerir reasignación."""
-    quotas = await _get_coordinator_quotas(db, event_id)
+async def _suggest_available_coordinators(
+    db: AsyncSession, event_id: uuid.UUID, jornada_id: uuid.UUID | None = None,
+):
+    """Lista coordinadores con cupo disponible para sugerir reasignación.
+
+    [JORNADAS] La disponibilidad es de ESA jornada (mismo criterio del
+    guard de cupo que la originó).
+    """
+    quotas = await _get_coordinator_quotas(db, event_id, jornada_id=jornada_id)
     return [
         {"coordinator": q["coordinator"], "available": q["available"], "quota": q["quota"]}
         for q in quotas
@@ -1163,6 +1194,7 @@ async def _suggest_available_coordinators(db: AsyncSession, event_id: uuid.UUID)
 async def get_coordinator_quotas_endpoint(
     event_id: uuid.UUID,
     stage: str = Query(None, description="Filtrar por etapa: previa|avanzada|evento|desmontaje"),
+    jornada_id: Optional[uuid.UUID] = Query(None, description="[JORNADAS] Conteos de ESA jornada (cada día es distinto); sin filtro = consolidado del evento por persona"),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1170,14 +1202,17 @@ async def get_coordinator_quotas_endpoint(
 
     Usado por las tarjetas UI de check-in para mostrar el estado de cada
     coordinador en tiempo real. Con ?stage= los cupos, programados y
-    check-ins responden a la etapa seleccionada.
+    check-ins responden a la etapa seleccionada. Con ?jornada_id= los
+    conteos responden a ESA jornada (el cupo se consume aparte por día);
+    sin ella, consolidado del evento por personas distintas.
     """
     await _resolve_staff_access(db, user, event_id)
 
-    quotas = await _get_coordinator_quotas(db, event_id, stage=stage)
+    quotas = await _get_coordinator_quotas(db, event_id, stage=stage, jornada_id=jornada_id)
     return {
         "event_id": str(event_id),
         "stage": stage,
+        "jornada_id": str(jornada_id) if jornada_id else None,
         "quotas": quotas,
         "updated_at": datetime.utcnow().isoformat(),
     }
@@ -1334,11 +1369,13 @@ async def reassign_coordinator(
     # el cupo es informativo y nunca debe dejar al staff sin salida).
     force = bool(payload.get("force_overquota", False))
     overquota = False
-    # [JORNADAS] excluye al operador que se transfiere: su propio cupo en el
-    # coordinador destino no se auto-bloquea (cuenta personas, no días).
+    # [JORNADAS] el cupo es POR JORNADA: la disponibilidad del coordinador
+    # destino se evalúa en la jornada de ESTA asignación (cada día es
+    # distinto). Se excluye al operador que se transfiere.
     ok, msg, info = await _check_coordinator_quota(
         db, assignment.event_id, new_coordinator,
         exclude_operator_id=assignment.operator_id,
+        jornada_id=assignment.jornada_id,
     )
     if not ok:
         if not force:

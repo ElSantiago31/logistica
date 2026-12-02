@@ -919,71 +919,84 @@ async def test_coordinator_admit_por_jornada(client, jor_env, db):
 
 
 @pytest.mark.asyncio
-async def test_cupo_coordinador_por_persona_no_por_jornada(client, jor_env, db):
-    """[JORNADAS] 18b. El cupo del coordinador cuenta PERSONAS (operadores
-    distintos), no check-ins: la misma persona en 3 jornadas = 1 solo cupo;
-    su re-check-in en otro día NO se bloquea ni consume otro cupo."""
+async def test_cupo_coordinador_por_jornada_cada_dia_aparte(client, jor_env, db):
+    """[JORNADAS] 18b. El cupo del coordinador es POR JORNADA: cada día es
+    distinto y arranca con el cupo completo. La gente que ingresó hoy NO
+    ocupa el cupo de mañana (otra persona puede ingresar al día siguiente
+    aunque hoy esté lleno). Sin filtro, la tarjeta consolida por PERSONAS
+    distintas en todo el evento."""
     from app.models.events import EventCoordinatorQuota
 
     ev_id = jor_env["event_id"]
     hdr = {"Authorization": f"Bearer {jor_env['token']}"}
     op = jor_env["operator"]
+    j_hoy, j_manana = jor_env["j_hoy"], jor_env["j_manana"]
 
-    # Cuota XIMENA = 1 persona
+    # Cuota XIMENA = 2 personas POR JORNADA (día)
     db.add(EventCoordinatorQuota(
-        event_id=uuid.UUID(ev_id), coordinator="XIMENA", quota=1,
+        event_id=uuid.UUID(ev_id), coordinator="XIMENA", quota=2,
     ))
     await db.commit()
 
-    # Asignar a las 3 jornadas
-    for jid in (jor_env["j_ayer"], jor_env["j_hoy"], jor_env["j_manana"]):
-        r = await client.post(
-            f"/api/events/{ev_id}/assign",
-            headers=hdr,
-            json={"operator_ids": [str(op.id)], "jornada_id": jid},
-        )
-        assert r.status_code == 200, r.text
+    op2 = await _mk_operator(db, "91309")
+    op3 = await _mk_operator(db, "91310")
+    await db.commit()
 
-    # Check-in en las jornadas ABIERTAS (hoy y mañana; la de ayer ya está
-    # cerrada y el backend la rechaza) bajo XIMENA: NINGUNA debe bloquearse
-    # (la persona ya ocupa su único cupo; re-ingresarla otro día no consume otro)
-    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
-        r = await client.post(
+    # Asignaciones: op en hoy+mañana, op2 en hoy, op3 en hoy+mañana
+    for op_obj, jids in (
+        (op, (j_hoy, j_manana)), (op2, (j_hoy,)), (op3, (j_hoy, j_manana)),
+    ):
+        for jid in jids:
+            r = await client.post(
+                f"/api/events/{ev_id}/assign",
+                headers=hdr,
+                json={"operator_ids": [str(op_obj.id)], "jornada_id": jid},
+            )
+            assert r.status_code == 200, r.text
+
+    async def _ci(op_obj, jid):
+        return await client.post(
             f"/api/sync/events/{ev_id}/check-in",
             headers=hdr,
             json={
-                "operator_id": str(op.id), "jornada_id": jid,
+                "operator_id": str(op_obj.id), "jornada_id": jid,
                 "method": "manual", "coordinator": "XIMENA",
             },
         )
-        assert r.status_code == 200, r.text
 
-    # Cards de cupo: checked_in = 1 persona (no 3) y full = True (1/1)
-    r_q = await client.get(f"/api/sync/events/{ev_id}/coordinator-quotas", headers=hdr)
-    assert r_q.status_code == 200, r_q.text
-    quotas = {q["coordinator"]: q for q in r_q.json()["quotas"]}
-    assert quotas["XIMENA"]["checked_in"] == 1, quotas["XIMENA"]
-    assert quotas["XIMENA"]["full"] is True, quotas["XIMENA"]
+    # HOY: op y op2 ingresan bajo XIMENA → 2/2 (lleno)
+    assert (await _ci(op, j_hoy)).status_code == 200
+    assert (await _ci(op2, j_hoy)).status_code == 200
+    # op3 en HOY → 409 QUOTA_FULL (hoy está lleno)
+    r_full = await _ci(op3, j_hoy)
+    assert r_full.status_code == 409, r_full.text
+    assert r_full.json()["detail"]["error"] == "QUOTA_FULL", r_full.text
 
-    # OTRA persona bajo XIMENA → 409 QUOTA_FULL (el cupo de 1 persona está usado)
-    op2 = await _mk_operator(db, "91309")
-    await db.commit()
-    r_asg2 = await client.post(
-        f"/api/events/{ev_id}/assign",
-        headers=hdr,
-        json={"operator_ids": [str(op2.id)], "jornada_id": jor_env["j_hoy"]},
-    )
-    assert r_asg2.status_code == 200, r_asg2.text
-    r_ci2 = await client.post(
-        f"/api/sync/events/{ev_id}/check-in",
-        headers=hdr,
-        json={
-            "operator_id": str(op2.id), "jornada_id": jor_env["j_hoy"],
-            "method": "manual", "coordinator": "XIMENA",
-        },
-    )
-    assert r_ci2.status_code == 409, r_ci2.text
-    assert r_ci2.json()["detail"]["error"] == "QUOTA_FULL", r_ci2.text
+    # op3 en MAÑANA → 200: el cupo de mañana arranca completo (cada día es
+    # distinto). [REGRESIÓN] antes se contaba por persona en todo el evento
+    # (2 distintas ya usaban el cupo) y esto daba 409.
+    assert (await _ci(op3, j_manana)).status_code == 200
+
+    # La misma persona (op) en otro día → 200 (no se auto-bloquea)
+    assert (await _ci(op, j_manana)).status_code == 200
+
+    # Cards por jornada: hoy = 2 personas (op+op2), mañana = 2 (op3+op)
+    for jid, expected in ((j_hoy, 2), (j_manana, 2)):
+        r_q = await client.get(
+            f"/api/sync/events/{ev_id}/coordinator-quotas?jornada_id={jid}",
+            headers=hdr,
+        )
+        assert r_q.status_code == 200, r_q.text
+        quotas = {q["coordinator"]: q for q in r_q.json()["quotas"]}
+        assert quotas["XIMENA"]["checked_in"] == expected, quotas["XIMENA"]
+        assert quotas["XIMENA"]["full"] is True, quotas["XIMENA"]
+
+    # Sin filtro ("Todas"): consolidado por PERSONAS distintas del evento
+    # (op, op2, op3 = 3) aunque hay 4 check-ins en total.
+    r_all = await client.get(f"/api/sync/events/{ev_id}/coordinator-quotas", headers=hdr)
+    assert r_all.status_code == 200, r_all.text
+    quotas_all = {q["coordinator"]: q for q in r_all.json()["quotas"]}
+    assert quotas_all["XIMENA"]["checked_in"] == 3, quotas_all["XIMENA"]
 
 
 @pytest.mark.asyncio
