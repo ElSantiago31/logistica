@@ -517,27 +517,25 @@ async def test_payable_por_jornada(client, pay_env):
 
 
 @pytest.mark.asyncio
-async def test_doble_turno_solo_si_misma_jornada(client, pay_env, db: AsyncSession):
-    """[DOBLE TURNO + JORNADAS] En jornadas distintas NO es doble turno (son
-    días distintos, cada uno un turno normal); doble turno real = 2+
-    asignaciones checked_in en la MISMA jornada (mismo día).
-
-    Regresión: el conteo era por operador sin mirar la jornada y marcaba
-    como doble turno a los multi-día (badge ⚡ en nómina + fila azul en la
-    planilla impresa).
+async def test_doble_turno_solo_con_novedad_y_ultima_jornada(client, pay_env, db: AsyncSession):
+    """[DOBLE TURNO] El badge NO se calcula automáticamente: aparece SOLO
+    cuando se registra la novedad "doble_turno" (módulo de novedades) y
+    únicamente en la fila de la ÚLTIMA jornada donde el operador fue
+    registrado (ahí se registra la novedad y se liquida el pago).
     """
     hdr = {"Authorization": f"Bearer {pay_env['token']}"}
     ev = pay_env["event_id"]
     base = f"/api/payroll/events/{ev}"
+    j1, j2 = pay_env["j1"], pay_env["j2"]
 
-    # --- Caso 1: op de pay_env con check-in en Día 1 Y Día 2 → False ---
+    # --- Caso 1: op en Día 1 y Día 2, SIN novedad → False en ambas ---
     r = await client.get(f"{base}/payable", headers=hdr)
     assert r.status_code == 200, r.text
     ops = r.json()["operators"]
-    assert len(ops) == 2, ops
-    assert all(o["double_shift"] is False for o in ops), ops
+    assert len(ops) == 2 and all(o["double_shift"] is False for o in ops), ops
 
-    # --- Caso 2: segundo op con 2 etapas en la MISMA jornada → True ---
+    # --- Caso 2: op2 con 2 etapas en la MISMA jornada, SIN novedad → False ---
+    # (el doble turno ya NO se infiere de las asignaciones)
     op2 = await _mk_operator(db, "93003")
     await db.commit()
     for stage in ("previa", "desmontaje"):
@@ -546,7 +544,7 @@ async def test_doble_turno_solo_si_misma_jornada(client, pay_env, db: AsyncSessi
             headers=hdr,
             json={
                 "operator_ids": [str(op2.id)],
-                "jornada_id": pay_env["j1"],
+                "jornada_id": j1,
                 "stage": stage,
                 "rate_applied": 120000.0,
             },
@@ -564,40 +562,67 @@ async def test_doble_turno_solo_si_misma_jornada(client, pay_env, db: AsyncSessi
     await db.commit()
 
     r2 = await client.get(f"{base}/payable", headers=hdr)
-    assert r2.status_code == 200, r2.text
     rows = r2.json()["operators"]
-    rows_op1 = [o for o in rows if o["document_number"] == "93002"]
-    rows_op2 = [o for o in rows if o["document_number"] == "93003"]
-    assert len(rows_op1) == 2 and all(o["double_shift"] is False for o in rows_op1)
-    assert len(rows_op2) == 2 and all(o["double_shift"] is True for o in rows_op2)
-    assert all(o["jornada_id"] == pay_env["j1"] for o in rows_op2)
+    assert all(o["double_shift"] is False for o in rows), rows
 
-    # --- Caso 3: mismo criterio en el detalle del evento (badge) ---
+    # --- Caso 3: registrar la novedad "doble_turno" (módulo de novedades) ---
+    # op2 (solo Día 1 → su última jornada es Día 1) y op1 (Día 1 y Día 2 →
+    # su última jornada es el Día 2).
+    for op_obj in (op2, pay_env["operator"]):
+        r_inc = await client.post(
+            "/api/incidents",
+            headers=hdr,
+            json={
+                "event_id": ev,
+                "operator_id": str(op_obj.id),
+                "incident_type": "doble_turno",
+                "description": "Trabajó doble turno el mismo día",
+            },
+        )
+        assert r_inc.status_code == 201, r_inc.text
+
+    r3 = await client.get(f"{base}/payable", headers=hdr)
+    rows = r3.json()["operators"]
+    ds = {(o["document_number"], o["jornada_id"]): o["double_shift"] for o in rows}
+    assert ds[("93002", j1)] is False, "Día 1 NO es la última jornada de op1"
+    assert ds[("93002", j2)] is True, "Día 2 es la última jornada de op1 → badge"
+    assert ds[("93003", j1)] is True, "Día 1 es la única (= última) jornada de op2"
+
+    # --- Caso 4: mismo criterio en el detalle del evento (badge) ---
     r_as = await client.get(f"/api/events/{ev}/assignments", headers=hdr)
     assert r_as.status_code == 200, r_as.text
     asg = r_as.json()
-    asg_op1 = [a for a in asg if a["operator_document_number"] == "93002"]
-    asg_op2 = [a for a in asg if a["operator_document_number"] == "93003"]
-    assert asg_op1 and all(a["double_shift"] is False for a in asg_op1)
-    assert asg_op2 and all(a["double_shift"] is True for a in asg_op2)
+    a_op1 = [a for a in asg if a["operator_document_number"] == "93002"]
+    a_op2 = [a for a in asg if a["operator_document_number"] == "93003"]
+    ds_ev1 = {str(a["jornada_id"]): a["double_shift"] for a in a_op1}
+    assert ds_ev1[j1] is False and ds_ev1[j2] is True
+    assert all(a["double_shift"] is True for a in a_op2)
 
-    # --- Caso 4: planilla Excel pinta de azul SOLO las filas de doble turno ---
+    # --- Caso 5: planilla Excel (por jornada): azul SOLO en la última ---
+    # Hoja del Día 1: op1 sin azul (no es su última) + op2 azul (su última).
+    # Hoja del Día 2: op1 azul (su última jornada).
     r_pl = await client.get(
-        f"{base}/planilla-coordinador?group_by=none&sort_by=document&format=xlsx",
+        f"{base}/planilla-coordinador?group_by=jornada&sort_by=document&format=xlsx",
         headers=hdr,
     )
     assert r_pl.status_code == 200, r_pl.text
     wb = _openpyxl.load_workbook(_io.BytesIO(r_pl.content))
-    ws = wb.worksheets[0]
-    docs = [ws.cell(row=rr, column=5).value for rr in range(9, 29)]  # col E = cédula
-    assert "93002" in docs and "93003" in docs, docs
-    for rr in range(9, 29):
-        doc = ws.cell(row=rr, column=5).value
-        rgb = ws.cell(row=rr, column=2).fill.start_color.rgb or ""
-        if doc == "93003":
-            assert "DBEAFE" in rgb, f"fila {rr} debió venir azul (doble turno)"
-        elif doc == "93002":
-            assert "DBEAFE" not in rgb, f"fila {rr} NO debía venir azul (días distintos)"
+    assert len(wb.worksheets) == 2, wb.sheetnames
+    for ws in wb.worksheets:
+        for rr in range(9, 29):
+            doc = ws.cell(row=rr, column=5).value
+            if not doc:
+                continue
+            rgb = ws.cell(row=rr, column=2).fill.start_color.rgb or ""
+            azul = "DBEAFE" in rgb
+            if "DIA 2" in ws.title:
+                if doc == "93002":
+                    assert azul, f"[{ws.title}] op1 en su última jornada debía venir azul"
+            elif "DIA 1" in ws.title:
+                if doc == "93002":
+                    assert not azul, f"[{ws.title}] op1 NO está en su última jornada"
+                elif doc == "93003":
+                    assert azul, f"[{ws.title}] op2 (última jornada Día 1) debía venir azul"
 
 
 @pytest.mark.asyncio

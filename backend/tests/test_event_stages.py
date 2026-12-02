@@ -19,6 +19,7 @@ from sqlalchemy import select
 from app.models.events import (
     DEFAULT_STAGE, Event, EventAssignment, EventStaffNeed, EventCoordinatorQuota,
 )
+from app.models.incidents import OperatorIncident
 from app.models.operators import Operator
 from app.models.roles import Role
 from app.models.users import User
@@ -194,7 +195,19 @@ class TestDoubleShift:
 
         assignments = await svc.get_assignments(db, event.id)
         assert len(assignments) == 2
-        # Todas marcadas como doble turno
+        # [DOBLE TURNO = NOVEDAD] Sin novedad "doble_turno" registrada NO hay
+        # badge: ya no se infiere de las asignaciones/etapas.
+        assert not any(a["double_shift"] for a in assignments)
+
+        # Con la novedad registrada (módulo de novedades) → badge. El evento
+        # es de una sola jornada (NULL) = la última de op → ambas filas.
+        db.add(OperatorIncident(
+            event_id=event.id, operator_id=op.id,
+            incident_type="doble_turno",
+            description="Trabajó doble turno el mismo día",
+        ))
+        await db.commit()
+        assignments = await svc.get_assignments(db, event.id)
         assert all(a["double_shift"] for a in assignments)
 
     async def test_mismo_operador_misma_etapa_no_duplica(self, db):

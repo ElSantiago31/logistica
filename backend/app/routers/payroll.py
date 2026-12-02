@@ -261,17 +261,31 @@ async def get_payable_operators(
         str(r.assignment_id): r for r in rec_result.scalars().all() if r.assignment_id
     }
 
-    # [DOBLE TURNO + JORNADAS] Cuántas asignaciones checked_in tiene cada
-    # operador POR JORNADA: solo 2+ en la MISMA jornada (mismo día) es doble
-    # turno (2 turnos/2 pagos ese día), para que nomina distinga que no es
-    # un duplicado. Jornadas distintas = días distintos → cada una es un
-    # turno normal y NO se marca. jornada NULL (eventos legacy de un día)
-    # se agrupa junta (comportamiento previo a las jornadas).
-    assign_count_by_op_jor: dict[tuple[str, str | None], int] = {}
+    # [DOBLE TURNO] Ya NO se infiere de las asignaciones: el doble turno se
+    # registra como NOVEDAD (incidente tipo "doble_turno") desde el módulo
+    # de novedades. El badge aparece únicamente para operadores con esa
+    # novedad en este evento, y SOLO en la fila de la ÚLTIMA jornada donde
+    # fueron registrados (donde la novedad se registra y se liquida).
+    double_result = await db.execute(
+        select(OperatorIncident.operator_id)
+        .where(
+            OperatorIncident.event_id == event_id,
+            OperatorIncident.incident_type == "doble_turno",
+        )
+        .distinct()
+    )
+    double_turno_ops = {str(oid) for (oid,) in double_result.all()}
+
+    # Última jornada (mayor orden) de cada operador según sus filas.
+    # jornada NULL (legacy) cuenta como la más temprana: -1.
+    last_jor_by_op: dict[str, tuple[str | None, int]] = {}
     for _assignment, _operator, _u, _r in rows:
+        _oid = str(_operator.id)
         _jkey = str(_assignment.jornada_id) if _assignment.jornada_id else None
-        _key = (str(_operator.id), _jkey)
-        assign_count_by_op_jor[_key] = assign_count_by_op_jor.get(_key, 0) + 1
+        _orden = jornada_map[_jkey][1] if _jkey and _jkey in jornada_map else -1
+        _prev = last_jor_by_op.get(_oid)
+        if _prev is None or _orden >= _prev[1]:
+            last_jor_by_op[_oid] = (_jkey, _orden)
 
     operators = []
     for assignment, operator, op_user, role in rows:
@@ -317,11 +331,13 @@ async def get_payable_operators(
             "invoice_number": record.invoice_number if record else None,
             "has_signature": bool(record and record.status in ("signed", "paid")),
             "coordinator_name": coord_name,  # [NÓMINA-V2]
-            # [DOBLE TURNO] Etapa de esta asignación y flag de doble turno:
-            # solo si el operador tiene 2+ turnos EN ESTA MISMA jornada (mismo
-            # día). Jornadas distintas = días distintos → False.
+            # [DOBLE TURNO] NOVEDAD "doble_turno" registrada en el módulo de
+            # novedades; visible SOLO en la última jornada del operador.
             "stage": getattr(assignment, "stage", None) or "evento",
-            "double_shift": assign_count_by_op_jor.get((op_id_str, row_jor_id), 0) > 1,
+            "double_shift": (
+                op_id_str in double_turno_ops
+                and last_jor_by_op.get(op_id_str, (None, -1))[0] == row_jor_id
+            ),
             # [JORNADAS] jornada de esta asignación (para filtro/tabs de nómina)
             "jornada_id": row_jor_id,
             "jornada_label": jor_label or None,
@@ -1098,9 +1114,14 @@ async def download_planilla_coordinador(
         area_to_coord, general_coord = await _build_coordinator_map(db, event_id)
 
         # --- Consultar novedades y vetos para resaltar filas en la planilla ---
+        # [DOBLE TURNO] Las novedades tipo "doble_turno" NO pintan amarillo:
+        # se marcan con el relleno azul (double_shift) en la última jornada.
         inc_result = await db.execute(
             select(OperatorIncident.operator_id)
-            .where(OperatorIncident.event_id == event_id)
+            .where(
+                OperatorIncident.event_id == event_id,
+                OperatorIncident.incident_type != "doble_turno",
+            )
             .distinct()
         )
         ops_with_incident = {str(oid) for (oid,) in inc_result.all()}
@@ -1146,17 +1167,31 @@ async def download_planilla_coordinador(
             exc=exc,
         )
 
-    # [DOBLE TURNO + JORNADAS] Conteo de asignaciones checked_in por
-    # (operador, jornada): solo quien tiene 2+ en la MISMA jornada (mismo
-    # día) se marca en la planilla impresa (relleno azul = 2 turnos/2 pagos
-    # ese día). Jornadas distintas son días distintos → NO es doble turno.
-    # jornada NULL (eventos legacy de un día) se agrupa junta, preservando
-    # el comportamiento previo a las jornadas.
-    assign_count_by_op_jor: dict[tuple[str, str | None], int] = {}
+    # [DOBLE TURNO] Ya NO se infiere de las asignaciones: el doble turno se
+    # registra como NOVEDAD (incidente tipo "doble_turno") desde el módulo
+    # de novedades. En la planilla impresa (relleno azul) aparece únicamente
+    # quien tiene esa novedad en este evento, y SOLO en la fila de la
+    # ÚLTIMA jornada donde fue registrado (donde se registra y se liquida).
+    double_result = await db.execute(
+        select(OperatorIncident.operator_id)
+        .where(
+            OperatorIncident.event_id == event_id,
+            OperatorIncident.incident_type == "doble_turno",
+        )
+        .distinct()
+    )
+    double_turno_ops = {str(oid) for (oid,) in double_result.all()}
+
+    # Última jornada (mayor orden) de cada operador según sus filas.
+    # jornada NULL (legacy) cuenta como la más temprana: -1.
+    last_jor_by_op: dict[str, tuple[str | None, int]] = {}
     for _a, _op, _u, _r in rows:
+        _oid = str(_op.id)
         _jkey = str(_a.jornada_id) if _a.jornada_id else None
-        _key = (str(_op.id), _jkey)
-        assign_count_by_op_jor[_key] = assign_count_by_op_jor.get(_key, 0) + 1
+        _orden = jornada_map[_jkey][1] if _jkey and _jkey in jornada_map else -1
+        _prev = last_jor_by_op.get(_oid)
+        if _prev is None or _orden >= _prev[1]:
+            last_jor_by_op[_oid] = (_jkey, _orden)
 
     # Construir lista plana de operadores (con su coordinator_name)
     operators: list[dict] = []
@@ -1211,9 +1246,12 @@ async def download_planilla_coordinador(
             # [JORNADAS] jornada de esta asignación (para group_by="jornada")
             "jornada_label": jor_label or "SIN JORNADA",
             "jornada_orden": jor_orden,
-            # Doble turno: 2+ asignaciones checked_in en la MISMA jornada
-            # (mismo día). Jornadas distintas = días distintos → False.
-            "double_shift": assign_count_by_op_jor.get((op_id_str, row_jor_id), 0) > 1,
+            # Doble turno: NOVEDAD "doble_turno" registrada en el módulo
+            # de novedades; visible SOLO en la última jornada del operador.
+            "double_shift": (
+                op_id_str in double_turno_ops
+                and last_jor_by_op.get(op_id_str, (None, -1))[0] == row_jor_id
+            ),
             # Valor de este turno para la columna L (VALOR) de la planilla.
             "rate": float(shift_rate) if shift_rate is not None else None,
             # Flags para resaltar filas en la planilla impresa:

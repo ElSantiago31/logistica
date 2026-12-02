@@ -200,8 +200,8 @@ class AssignmentResponse(BaseModel):
     stage: str = DEFAULT_STAGE
     # [JORNADAS] jornada (día) de la asignación.
     jornada_id: Optional[uuid.UUID] = None
-    # Computado en runtime: operador con ≥2 etapas en la MISMA jornada (mismo
-    # día). Jornadas distintas son días distintos y NO cuentan como doble turno.
+    # Computado en runtime: True SOLO si el operador tiene una novedad tipo
+    # "doble_turno" (módulo de novedades) y esta fila es de su ÚLTIMA jornada.
     double_shift: bool = False
     operator_first_name: Optional[str] = None
     operator_last_name: Optional[str] = None

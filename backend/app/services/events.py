@@ -1032,21 +1032,44 @@ async def get_assignments(db: AsyncSession, event_id: uuid.UUID) -> List[dict]:
         .where(EventAssignment.event_id == event_id)
         .order_by(EventAssignment.status, EventAssignment.invited_at)
     )
+    rows = result.all()
 
-    # [DOBLE TURNO + JORNADAS] Operadores con ≥2 etapas distintas EN LA MISMA
-    # jornada (mismo día) → doble turno real (2 turnos/2 pagos ese día).
-    # Jornadas distintas son días distintos → NO se marca. jornada NULL
-    # (eventos legacy de un solo día) se agrupa junta: comportamiento previo.
-    multi_r = await db.execute(
-        select(EventAssignment.operator_id, EventAssignment.jornada_id)
-        .where(EventAssignment.event_id == event_id)
-        .group_by(EventAssignment.operator_id, EventAssignment.jornada_id)
-        .having(func.count(func.distinct(EventAssignment.stage)) >= 2)
+    # [DOBLE TURNO] Ya NO se calcula automáticamente por etapas/asignaciones:
+    # el doble turno se registra como NOVEDAD (incidente tipo "doble_turno")
+    # desde el módulo de novedades. El badge aparece únicamente para
+    # operadores con esa novedad en este evento, y SOLO en la fila de la
+    # ÚLTIMA jornada donde fueron registrados (donde se registra y se paga).
+    from app.models.incidents import OperatorIncident
+
+    inc_r = await db.execute(
+        select(OperatorIncident.operator_id)
+        .where(
+            OperatorIncident.event_id == event_id,
+            OperatorIncident.incident_type == "doble_turno",
+        )
+        .distinct()
     )
-    multi_stage_jor = {(row[0], row[1]) for row in multi_r.all()}
+    double_turno_ops = {row[0] for row in inc_r.all()}
+
+    # Última jornada (mayor orden) de cada operador según sus asignaciones.
+    # jornada NULL (legacy) cuenta como la más temprana: -1.
+    jor_r = await db.execute(
+        select(EventJornada.id, EventJornada.orden)
+        .where(EventJornada.event_id == event_id)
+    )
+    jornada_orden = {
+        str(jid): (orden if orden is not None else 0) for jid, orden in jor_r.all()
+    }
+    last_jor_by_op: dict = {}
+    for a, _op, _user, _role in rows:
+        _jkey = str(a.jornada_id) if a.jornada_id else None
+        _orden = jornada_orden.get(_jkey, -1) if _jkey else -1
+        _prev = last_jor_by_op.get(a.operator_id)
+        if _prev is None or _orden >= _prev[1]:
+            last_jor_by_op[a.operator_id] = (_jkey, _orden)
 
     items = []
-    for a, op, user, role in result.all():
+    for a, op, user, role in rows:
         items.append({
             "id": a.id,
             "event_id": a.event_id,
@@ -1062,7 +1085,13 @@ async def get_assignments(db: AsyncSession, event_id: uuid.UUID) -> List[dict]:
             "rate_applied": a.rate_applied,
             "stage": a.stage or DEFAULT_STAGE,
             "jornada_id": a.jornada_id,
-            "double_shift": (a.operator_id, a.jornada_id) in multi_stage_jor,
+            # [DOBLE TURNO] NOVEDAD "doble_turno" registrada en el módulo de
+            # novedades; visible SOLO en la última jornada del operador.
+            "double_shift": (
+                a.operator_id in double_turno_ops
+                and last_jor_by_op.get(a.operator_id, (None, -1))[0]
+                == (str(a.jornada_id) if a.jornada_id else None)
+            ),
             "operator_first_name": user.first_name if user else None,
             "operator_last_name": user.last_name if user else None,
             "operator_document_number": user.document_number if user else None,

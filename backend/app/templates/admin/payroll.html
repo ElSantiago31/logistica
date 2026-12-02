@@ -1183,7 +1183,7 @@ function renderTable(operators) {
             ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-600 align-middle ml-1" title="Jornada (día) de esta asignación">📅 ${op.jornada_label.split(' — ')[0]}</span>`
             : '';
         const doubleBadge = op.double_shift
-            ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 align-middle ml-1" title="Operador con 2 asignaciones el MISMO día (2 turnos / 2 pagos)">⚡ DOBLE TURNO</span>`
+            ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 align-middle ml-1" title="Novedad 'doble turno' registrada (módulo de novedades) — visible en su última jornada">⚡ DOBLE TURNO</span>`
             : '';
 
         return `<tr class="pay-row border-b" id="row-${op.assignment_id}">
