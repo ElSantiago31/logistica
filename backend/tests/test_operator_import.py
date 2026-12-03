@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.events import Event, EventAssignment, EventJornada, EventStaffNeed
 from app.models.users import User
 from app.models.roles import Role
+from app.models.operators import Operator
 from app.services.auth import hash_password
 
 # Encabezados oficiales (orden = EXPECTED_COLUMNS del servicio)
@@ -377,6 +378,101 @@ async def test_catalog_roles_excludes_advanced_event_only(client, db, setup_impo
     assert r2.status_code == 200, r2.text
     slugs2 = [r["slug"] for r in r2.json()]
     assert "catalogo-avanzado-test" in slugs2
+
+
+# ── Caso 9: rol event-only "Operador Activaciones" vía import ──
+async def test_import_activaciones_event_only_role(client, db, admin_token, setup_import_env):
+    """El rol nuevo (event-only, área Logística) matchea por nombre exacto y
+    parcial ('Activaciones') sin colisión con los roles básicos."""
+    event, role_log, _, _ = setup_import_env
+    role_act = Role(
+        id=uuid.uuid4(), name="Operador Activaciones",
+        slug="operador_activaciones",
+        area="Logística", hierarchy_level=3, is_event_only=True,
+    )
+    db.add(role_act)
+    await db.commit()
+
+    res = await _do_import(client, admin_token, event.id, [
+        _base_row(**{"NUMERO CEDULA": "555110", "ROL ASIGANDO": "Operador Activaciones"}),
+        _base_row(**{"NUMERO CEDULA": "555111", "ROL ASIGANDO": "Activaciones"}),
+    ])
+    assert res.status_code == 200, res.text
+    summary = res.json()
+    assert summary["created"] == 2
+    for row in summary["rows"]:
+        assert not any("no encontrado" in w for w in (row.get("warnings") or [])), row
+
+    await db.rollback()
+    res2 = await db.execute(
+        select(EventAssignment).where(EventAssignment.event_id == event.id)
+    )
+    role_ids = {str(a.role_id) for a in res2.scalars().all()}
+    assert role_ids == {str(role_act.id)}  # ambas filas → rol nuevo
+
+
+# ── Caso 10: catálogo excluye "Operador Activaciones" ─────────
+async def test_catalog_roles_excludes_activaciones_event_only(client, db, setup_import_env):
+    """/api/catalogs/roles no lista el rol event-only nuevo (registro de
+    operadores); con include_event_only=true sí (staffing de eventos)."""
+    role_act = Role(
+        id=uuid.uuid4(), name="Operador Activaciones",
+        slug="operador_activaciones",
+        area="Logística", hierarchy_level=3, is_event_only=True,
+    )
+    db.add(role_act)
+    await db.commit()
+
+    r1 = await client.get("/api/catalogs/roles")
+    assert r1.status_code == 200, r1.text
+    slugs = [r["slug"] for r in r1.json()]
+    assert "operador_activaciones" not in slugs
+
+    r2 = await client.get("/api/catalogs/roles?include_event_only=true")
+    assert r2.status_code == 200, r2.text
+    slugs2 = [r["slug"] for r in r2.json()]
+    assert "operador_activaciones" in slugs2
+
+
+# ── Caso 11: asignación manual del rol event-only al evento ───
+async def test_assign_activaciones_event_only_role(client, db, admin_token, setup_import_env):
+    """POST /api/events/{id}/assign acepta role_id de un rol event-only
+    (mismo flujo que el selector 'Asignar' del panel del evento)."""
+    event, _, _, _ = setup_import_env
+    role_act = Role(
+        id=uuid.uuid4(), name="Operador Activaciones",
+        slug="operador_activaciones",
+        area="Logística", hierarchy_level=3, is_event_only=True,
+    )
+    op_user = User(
+        id=uuid.uuid4(), email="op-act@test.com",
+        password_hash=hash_password("password"),
+        first_name="Op", last_name="Act", user_type="operator",
+        document_number="555910", is_verified=True, is_approved=True,
+    )
+    db.add_all([role_act, op_user])
+    await db.flush()
+    op_profile = Operator(user_id=op_user.id, city="Bogota")
+    db.add(op_profile)
+    await db.commit()
+
+    res = await client.post(
+        f"/api/events/{event.id}/assign",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"operator_ids": [str(op_profile.id)], "role_id": str(role_act.id)},
+    )
+    assert res.status_code == 200, res.text
+
+    await db.rollback()
+    res2 = await db.execute(
+        select(EventAssignment).where(
+            EventAssignment.event_id == event.id,
+            EventAssignment.operator_id == op_profile.id,
+        )
+    )
+    assign = res2.scalar_one_or_none()
+    assert assign is not None
+    assert str(assign.role_id) == str(role_act.id)
 
 
 # ── Flujo asíncrono: 202 + job_id + endpoint de status ───────

@@ -133,6 +133,29 @@ async def test_register_records_evidence(client: AsyncClient, db: AsyncSession, 
 
 
 @pytest.mark.asyncio
+async def test_register_rejects_event_only_role(
+    client: AsyncClient, db: AsyncSession, legal_docs
+):
+    """Roles event-only (p.ej. 'Operador Activaciones') no son válidos para
+    registro: la API los rechaza con 400 aunque se envíen por API directa."""
+    from app.models.roles import Role
+
+    role_act = Role(
+        id=uuid.uuid4(), name="Operador Activaciones",
+        slug="operador_activaciones",
+        area="Logística", hierarchy_level=3, is_event_only=True,
+    )
+    db.add(role_act)
+    await db.commit()
+
+    payload = _reg_payload()
+    payload["experience_roles"] = [str(role_act.id)]
+    r = await client.post("/api/auth/register", json=payload)
+    assert r.status_code == 400
+    assert "no son válidos" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_login_pending_and_reacceptance_append_only(
     client: AsyncClient, db: AsyncSession, legal_docs
 ):

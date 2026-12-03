@@ -257,6 +257,8 @@ draft → published → in_progress → completed
 
 Todos son endpoints públicos (sin autenticación).
 
+`/api/catalogs/roles` excluye por defecto los roles exclusivos de eventos (`is_event_only=true`: Coordinadores, roles Avanzada, "Operador Activaciones", etc.), pensados para staffing de eventos e importación de personal — los flujos de evento los consultan con `?include_event_only=true`.
+
 ---
 
 ## 6. WhatsApp Router (`/api/whatsapp`)

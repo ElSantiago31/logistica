@@ -51,6 +51,8 @@ ROLES = [
     # Roles avanzados event-only (solo asignables vía importación Excel)
     ("Operador Logístico Avanzada", "operador_logistico_avanzado", "Operador logístico avanzado (solo asignable por importación de personal)", None, 3, "Logística", True),
     ("Brigadista Avanzada", "brigadista_avanzado", "Brigadista avanzado (solo asignable por importación de personal)", None, 3, "Emergencias", True),
+    # Rol event-only de activaciones (área Logística)
+    ("Operador Activaciones", "operador_activaciones", "Operador de activaciones (rol exclusivo de eventos e importación de personal)", None, 3, "Logística", True),
 ]
 
 # Catálogo oficial de Fondos de Pensión (Colombia)
