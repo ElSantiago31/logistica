@@ -133,9 +133,17 @@ async function login() {
       localStorage.setItem('access_token', data.access_token);
       localStorage.setItem('refresh_token', data.refresh_token);
       localStorage.setItem('user', JSON.stringify(data.user));
-      // [LEGAL] Usuarios existentes sin aceptación vigente → pantalla de
-      // re-aceptación (Fase 6); al terminar vuelve al perfil.
-      if (data.legal_pending && data.legal_pending.length) {
+      // [SEGURIDAD] Credenciales autogeneradas del import (doc + tipo) →
+      // cambio obligatorio ANTES de continuar (la seguridad va primero; el
+      // paso legal, si aplica, queda como destino `next`).
+      if (data.must_change_password) {
+        const destino = (data.legal_pending && data.legal_pending.length)
+          ? '/requisitos-legales?next=' + encodeURIComponent('/enrolamiento/perfil')
+          : '/enrolamiento/perfil';
+        window.location.href = '/enrolamiento/cambiar-password?next=' + encodeURIComponent(destino);
+      } else if (data.legal_pending && data.legal_pending.length) {
+        // [LEGAL] Usuarios existentes sin aceptación vigente → pantalla de
+        // re-aceptación (Fase 6); al terminar vuelve al perfil.
         window.location.href = '/requisitos-legales?next=/enrolamiento/perfil';
       } else {
         window.location.href = '/enrolamiento/perfil';

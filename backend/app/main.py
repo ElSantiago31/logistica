@@ -242,6 +242,13 @@ async def forgot_password_page(request: Request):
     return templates.TemplateResponse("landing/forgot_password.html", {"request": request})
 
 
+@app.get("/enrolamiento/cambiar-password", response_class=HTMLResponse)
+async def change_password_page(request: Request):
+    """Cambio obligatorio de contraseña: operadores con credenciales
+    autogeneradas por el import (NumDocumento + TipoDocumento)."""
+    return templates.TemplateResponse("landing/cambiar_password.html", {"request": request})
+
+
 @app.get("/enrolamiento/perfil", response_class=HTMLResponse)
 async def operator_profile(request: Request):
     return templates.TemplateResponse("landing/operator_profile.html", {"request": request})

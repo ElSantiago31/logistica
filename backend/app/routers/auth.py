@@ -32,6 +32,7 @@ from app.services.auth import (
     hash_password, verify_password, authenticate_user,
     create_access_token, create_refresh_token,
     decode_token, revoke_token, SESSION_REPLACED_DETAIL,
+    default_operator_password,
 )
 from app.services.photos import save_operator_photo
 from app.services.documents import save_rut_pdf, save_id_document_photo
@@ -48,7 +49,11 @@ from app.dependencies.rate_limit import limiter
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
-def _build_login_response(user: User, legal_pending: list | None = None) -> LoginResponse:
+def _build_login_response(
+    user: User,
+    legal_pending: list | None = None,
+    must_change_password: bool = False,
+) -> LoginResponse:
     """Build a LoginResponse with tokens and user data."""
     role_name = user.role.name if user.role else None
     access = create_access_token(user.id, user.email, user.user_type, role_name, session_epoch=user.session_epoch or 0)
@@ -68,7 +73,22 @@ def _build_login_response(user: User, legal_pending: list | None = None) -> Logi
             role_name=role_name,
         ),
         legal_pending=legal_pending or [],
+        must_change_password=must_change_password,
     )
+
+
+def _uses_default_operator_password(user: User) -> bool:
+    """[SEGURIDAD] True si el operador aún usa la contraseña autogenerada del
+    import (NumDocumento + TipoDocumento).
+
+    Detección stateless (sin bandera en BD): el hash almacenado aún verifica
+    contra el patrón autogenerado. Funciona retroactivamente para todos los
+    operadores importados y deja de cumplirse apenas cambia la contraseña.
+    """
+    if user.user_type != "operator" or not user.document_number:
+        return False
+    auto_pw = default_operator_password(user.document_number, user.document_type)
+    return verify_password(auto_pw, user.password_hash)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -126,7 +146,11 @@ async def login(request: Request, body: LoginRequest = None, db: AsyncSession = 
     # activa (usuarios registrados antes del sistema de evidencias).
     legal_pending = await pending_consent_types(db, user.id)
 
-    return _build_login_response(user, legal_pending)
+    # [SEGURIDAD] Credenciales autogeneradas del import (NumDocumento +
+    # TipoDocumento): la UI redirige de inmediato al cambio obligatorio.
+    must_change = _uses_default_operator_password(user)
+
+    return _build_login_response(user, legal_pending, must_change_password=must_change)
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
@@ -527,6 +551,24 @@ async def change_password(
             detail="Las contraseñas nuevas no coinciden",
         )
 
+    # [SEGURIDAD] La nueva contraseña no puede ser la misma actual...
+    if verify_password(request.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La nueva contraseña debe ser diferente a la actual",
+        )
+
+    # ...ni la autogenerada del import (NumDocumento + TipoDocumento): sin esto
+    # el operador "cambiaría" la contraseña por el mismo valor y el login
+    # seguiría exigiendo el cambio.
+    if user.user_type == "operator" and user.document_number:
+        auto_pw = default_operator_password(user.document_number, user.document_type)
+        if request.new_password == auto_pw:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La nueva contraseña no puede ser la autogenerada (número de documento + tipo de documento)",
+            )
+
     user.password_hash = hash_password(request.new_password)
     await db.commit()
 
@@ -540,6 +582,18 @@ async def change_password(
     await db.commit()
 
     return {"message": "Contraseña actualizada exitosamente"}
+
+
+@router.get("/password-status")
+async def password_status(user: User = Depends(get_current_active_user)):
+    """[SEGURIDAD] Indica si la cuenta aún usa la contraseña autogenerada.
+
+    La página de perfil del operador lo consulta al cargar: si es True lo
+    redirige al cambio obligatorio aunque ya tenga sesión abierta (p. ej.
+    sesiones iniciadas antes de que existiera esta regla).
+    """
+    must_change = _uses_default_operator_password(user)
+    return {"must_change_password": must_change}
 
 
 # --- Superadmin: Manage Admins ---

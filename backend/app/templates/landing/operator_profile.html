@@ -397,6 +397,19 @@ function renderRutStatus(o) {
 
 async function loadProfile() {
   if (!token) { document.getElementById('not-logged').classList.remove('hidden'); return; }
+  // [SEGURIDAD] Operador con credenciales autogeneradas (doc + tipo) → cambio
+  // obligatorio. Cubre también sesiones abiertas antes de que existiera esta
+  // regla o logins desde pantallas que no la aplican.
+  try {
+    const pwResp = await fetch('/api/auth/password-status', { headers: authHeaders() });
+    if (pwResp.ok) {
+      const st = await pwResp.json();
+      if (st.must_change_password) {
+        window.location.replace('/enrolamiento/cambiar-password?next=/enrolamiento/perfil');
+        return;
+      }
+    }
+  } catch (_) { /* no bloquear la carga del perfil por este check */ }
   try {
     const resp = await fetch(API, { headers: authHeaders() });
     if (!resp.ok) { logout(); return; }

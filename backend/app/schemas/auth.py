@@ -21,6 +21,10 @@ class LoginResponse(BaseModel):
     # [LEGAL] Documentos pendientes de aceptación (usuarios existentes): la UI
     # redirige a la pantalla de re-aceptación cuando no está vacía.
     legal_pending: list[str] = []
+    # [SEGURIDAD] True si el operador aún usa la contraseña autogenerada por el
+    # import (NumDocumento+TipoDocumento): la UI redirige de inmediato al
+    # cambio obligatorio (/enrolamiento/cambiar-password).
+    must_change_password: bool = False
 
 
 class UserBrief(BaseModel):

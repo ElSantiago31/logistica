@@ -10,6 +10,7 @@ Servicio principal que:
 Decisiones del producto:
   - Estado de asignación: 'confirmed'.
   - Contraseña: NumeroDocumento + TipoDocumento (ej: 1027522598CC), sin acentos.
+    El login la detecta y exige cambiarla de inmediato (password-status).
   - Email auto-generado: {documento}@operador.temp.
   - Coordinador: se resuelve por nombre contra cupos del evento; fallback texto libre.
   - Manejo tolerante: una fila con error NO detiene el resto.
@@ -37,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.events import DEFAULT_STAGE, EVENT_STAGES
 from app.schemas.events import ImportRowResult, ImportSummary
-from app.services.auth import hash_password
+from app.services.auth import default_operator_password, hash_password
 from app.services.referrals import get_referrer_operator_of
 
 
@@ -160,10 +161,12 @@ def _build_password(document_number: str, document_type: str) -> str:
     """Genera la contraseña: NumeroDocumento + TipoDocumento (sin acentos).
 
     Ejemplo: 1027522598 + CC = 1027522598CC
+
+    Delega en ``services.auth.default_operator_password`` (única fuente de
+    verdad): el login la usa para detectar la contraseña autogenerada y
+    exigir el cambio obligatorio en el primer inicio de sesión.
     """
-    doc = _strip_accents(str(document_number or "")).strip()
-    tipo = _strip_accents(str(document_type or "")).strip().upper()
-    return f"{doc}{tipo}"
+    return default_operator_password(document_number, document_type)
 
 
 def _normalize_doc_type(raw: str) -> str:

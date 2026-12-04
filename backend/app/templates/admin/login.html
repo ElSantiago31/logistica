@@ -186,10 +186,17 @@
                     }
                     // [LEGAL] Pendientes de aceptación → pantalla de re-aceptación
                     // (Fase 6); al aceptar continúa a su destino original.
+                    let destinoFinal = redirectUrl;
                     if (data.legal_pending && data.legal_pending.length) {
-                        redirectUrl = '/requisitos-legales?next=' + encodeURIComponent(redirectUrl);
+                        destinoFinal = '/requisitos-legales?next=' + encodeURIComponent(redirectUrl);
                     }
-                    setTimeout(() => { window.location.href = redirectUrl; }, 500);
+                    // [SEGURIDAD] Operador con credenciales autogeneradas (doc + tipo)
+                    // → cambio obligatorio antes de continuar; el destino (incluida la
+                    // re-aceptación legal, si aplica) queda como `next`.
+                    if (data.must_change_password && userType === 'operator') {
+                        destinoFinal = '/enrolamiento/cambiar-password?next=' + encodeURIComponent(destinoFinal);
+                    }
+                    setTimeout(() => { window.location.href = destinoFinal; }, 500);
                 } else {
                     showToast(data.detail || 'Error al iniciar sesión', 'error');
                 }

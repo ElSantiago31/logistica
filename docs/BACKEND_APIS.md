@@ -63,7 +63,10 @@ Algunos endpoints usan `@limiter.limit("N/minute")` via slowapi:
 |---|---|---|---|
 | `POST` | `/api/auth/logout/{jti}` | User | Revocar token por JTI |
 | `POST` | `/api/auth/logout` | Active User | **Logout real**: bump de `session_epoch` (invalida access+refresh de la sesión) + revoca jti del access y del refresh del body. Body opcional `{"refresh_token"}` |
-| `POST` | `/api/auth/change-password` | Active User | Cambiar contraseña |
+| `POST` | `/api/auth/change-password` | Active User | Cambiar contraseña. **[SEGURIDAD]** Rechaza 400 si la nueva es igual a la actual o (operadores) igual a la autogenerada del import |
+| `GET` | `/api/auth/password-status` | Active User | **[SEGURIDAD]** `{must_change_password: bool}` — true si el operador aún usa la contraseña autogenerada (doc+tipo). El guard del perfil lo usa para redirigir al cambio obligatorio |
+
+**[CAMBIO OBLIGATORIO]** Operadores importados por Excel nacen con contraseña `NumDocumento+TipoDocumento` (ej: `1027522598CC`). El login responde `must_change_password=true` (detección stateless: el hash aún verifica contra ese patrón — funciona retroactivamente, sin migración) y la UI redirige de inmediato a `/enrolamiento/cambiar-password?next=…` (antes del paso legal, si aplica). La detección deja de cumplirse apenas el operador cambia su contraseña. Solo aplica a `user_type=operator` (staff nunca).
 
 **[SESIÓN ÚNICA]** Cada login incrementa `users.session_epoch` → los tokens (access y refresh) de sesiones anteriores quedan invalidados en cualquier dispositivo. Los 3 puntos de validación (`get_current_user`, `/refresh`, WS) rechazan con `401 {"detail": "Sesión reemplazada por otro dispositivo"}` (mensaje distintivo que el frontend usa para avisar sin borrar datos offline). Tokens pre-deploy (sin claim `epoch`) siguen válidos como epoch 0.
 | `GET` | `/api/auth/me` | Active User | Info del usuario actual |

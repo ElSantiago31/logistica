@@ -30,6 +30,30 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
+def _strip_accents(s: str) -> str:
+    """Quita acentos/tildes (misma lógica que operator_import._strip_accents)."""
+    import unicodedata
+
+    if not s:
+        return ""
+    nfkd = unicodedata.normalize("NFKD", s)
+    return "".join(c for c in nfkd if not unicodedata.combining(c))
+
+
+def default_operator_password(document_number: str, document_type: str) -> str:
+    """Contraseña autogenerada por el import de operadores (única fuente de verdad).
+
+    Patrón: NumeroDocumento + TipoDocumento (sin acentos, tipo en MAYÚSCULAS).
+    Ejemplo: 1027522598 + CC = "1027522598CC".
+
+    El login la usa para detectar cuentas que aún no tienen contraseña propia
+    y exigir el cambio obligatorio (ver ``routers/auth.login``).
+    """
+    doc = _strip_accents(str(document_number or "")).strip()
+    tipo = _strip_accents(str(document_type or "")).strip().upper()
+    return f"{doc}{tipo}"
+
+
 # --- JWT utilities ---
 def create_access_token(user_id: uuid.UUID, email: str | None, user_type: str, role_name: str | None = None, expires_delta_minutes: int | None = None, session_epoch: int = 0) -> dict:
     """Create access token and return dict with token + expiry."""
