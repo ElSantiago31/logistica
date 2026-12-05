@@ -971,7 +971,10 @@ function _updateProgressAlert() {
         (a.stage || 'evento') === fNeed).length;
     const visibleNeeds = _visibleNeeds().filter(n => (n.stage || 'evento') === fNeed);
     let total = visibleNeeds.reduce((s, n) => s + (n.quantity_needed || 0), 0);
-    if (!(total > 0)) {
+    if (!(total > 0) && !(staffNeeds || []).length) {
+        // Fallback SOLO si el evento NO tiene plan (cero staff_needs): una
+        // etapa sin roles configurados no genera alerta de "personal
+        // requerido" (antes usaba los confirmados de la etapa como cupo).
         total = list.filter(a => (a.stage || 'evento') === fNeed &&
             (a.status === 'confirmed' || a.status === 'checked_in')).length;
     }
@@ -1109,10 +1112,16 @@ function renderRoleCards() {
                 .map(([role, total]) => ({ role, total, checked: checkedMap[role] || 0 }))
                 .sort((a, b) => b.total - a.total);
         }
-    } else if (eventAssignments && eventAssignments.length) {
-        // Fallback legacy: agrupar assignments por role_name
+    } else if (!(staffNeeds || []).length && eventAssignments && eventAssignments.length) {
+        // Fallback legacy SOLO para eventos SIN plan de personal (cero
+        // staff_needs): cobertura agrupada por role_name. [ETAPAS] respeta
+        // la etapa activa — una etapa sin roles configurados (no agregados
+        // al crear/editar el evento) NO debe mostrar los roles de otras
+        // etapas: antes el fallback agrupaba TODAS las asignaciones y las
+        // cards de "Previa" mostraban los roles del "evento".
         const roleMap = {};
         for (const a of _visibleAssignments()) {
+            if ((a.stage || 'evento') !== fCards) continue;
             const role = (a.role_name || 'Operador').trim() || 'Operador';
             if (!roleMap[role]) roleMap[role] = { total: 0, checked: 0 };
             if (a.status === 'confirmed' || a.status === 'checked_in') {
@@ -1126,7 +1135,10 @@ function renderRoleCards() {
     }
 
     if (!roles.length) {
-        grid.innerHTML = '<p class="text-xs text-gray-400 col-span-full text-center py-3">Sin roles definidos para el evento</p>';
+        // [ETAPAS/JORNADAS] Mensaje acotado al ámbito visible: etapa (y día)
+        // sin roles configurados → no mostrar roles de otros ámbitos.
+        const jlbl = (_isMultiJornada() && !_isJornadaAll()) ? ' (este día)' : '';
+        grid.innerHTML = `<p class="text-xs text-gray-400 col-span-full text-center py-3">Sin roles requeridos en ${STAGE_LABELS[fCards] || fCards}${jlbl}</p>`;
         const upd = document.getElementById('roles-updated');
         if (upd) upd.textContent = 'Actualizado: ' + new Date().toLocaleTimeString();
         return;
