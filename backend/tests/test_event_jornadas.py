@@ -274,6 +274,69 @@ async def test_checkin_un_registro_por_jornada(client, jor_env, db):
 
 
 @pytest.mark.asyncio
+async def test_change_role_y_stage_con_multi_jornada(client, jor_env, db):
+    """[500 EN PRODUCCIÓN] cambio de rol/etapa con check-in en 2+ jornadas.
+
+    El operador multi-día tiene UN log POR jornada; la búsqueda del log era
+    por (evento, operador) con ``scalar_one_or_none`` → MultipleResultsFound
+    → 500 en PATCH /assignments/{id}/role y /stage.
+
+    Ahora: la nota ``cambio_rol``/``cambio_etapa`` cae en el log de la
+    jornada de ESA asignación (no en las demás).
+    """
+    from app.models.roles import Role
+
+    hdr = {"Authorization": f"Bearer {jor_env['token']}"}
+    op_id = str(jor_env["operator"].id)
+    ev = jor_env["event_id"]
+
+    # Asignar y hacer check-in en dos jornadas abiertas → 2 logs (1 por día)
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
+        r = await client.post(f"/api/events/{ev}/assign", headers=hdr, json={
+            "operator_ids": [op_id], "jornada_id": jid,
+        })
+        assert r.status_code == 200, r.text
+    for jid in (jor_env["j_hoy"], jor_env["j_manana"]):
+        r = await client.post(f"/api/sync/events/{ev}/check-in", headers=hdr, json={
+            "operator_id": op_id, "jornada_id": jid, "method": "manual",
+        })
+        assert r.status_code == 200, r.text
+
+    role = Role(name="Recepcionista Test", slug="recepcionista-test", hierarchy_level=5)
+    db.add(role)
+    await db.commit()
+
+    asgs = await _assignments_of(db, ev, jor_env["operator"].id)
+    by_jor = {str(a.jornada_id): a for a in asgs}
+    assert set(by_jor) == {jor_env["j_hoy"], jor_env["j_manana"]}
+
+    # Cambio de ROL en la asignación de MAÑANA → 200 (antes: MultipleResultsFound → 500)
+    r = await client.patch(
+        f"/api/sync/assignments/{by_jor[jor_env['j_manana']].id}/role",
+        headers=hdr, json={"role_id": str(role.id), "reason": "test"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "role_changed"
+
+    # Cambio de ETAPA en la asignación de HOY → 200 (antes: mismo 500)
+    r = await client.patch(
+        f"/api/sync/assignments/{by_jor[jor_env['j_hoy']].id}/stage",
+        headers=hdr, json={"stage": "desmontaje", "reason": "test"},
+    )
+    assert r.status_code == 200, r.text
+
+    # Las notas quedaron en el log del día de CADA asignación
+    logs = (await db.execute(
+        select(AttendanceLog).where(AttendanceLog.operator_id == jor_env["operator"].id)
+    )).scalars().all()
+    by_jor_log = {str(l.jornada_id): l for l in logs}
+    assert "cambio_rol:" in (by_jor_log[jor_env["j_manana"]].notes or "")
+    assert "cambio_rol:" not in (by_jor_log[jor_env["j_hoy"]].notes or "")
+    assert "cambio_etapa:" in (by_jor_log[jor_env["j_hoy"]].notes or "")
+    assert "cambio_etapa:" not in (by_jor_log[jor_env["j_manana"]].notes or "")
+
+
+@pytest.mark.asyncio
 async def test_checkin_jornada_invalida(client, jor_env, db):
     """Check-in con jornada_id ajeno al evento → 400."""
     hdr = {"Authorization": f"Bearer {jor_env['token']}"}

@@ -1446,6 +1446,45 @@ async def reassign_coordinator(
     }
 
 
+async def _attendance_log_for_assignment(
+    db: AsyncSession, assignment: EventAssignment,
+) -> AttendanceLog | None:
+    """[JORNADAS] AttendanceLog que corresponde a ESTA asignación.
+
+    Un operador que trabaja varios días tiene UN log POR jornada
+    (uq_attendance_event_jornada_operator). Esta búsqueda era antes por
+    (evento, operador) con ``scalar_one_or_none``: con 2+ jornadas lanzaba
+    ``MultipleResultsFound`` → 500 al cambiar rol/etapa (reportado en
+    producción con check-in multi-día).
+
+    Resolución:
+      1. Log de la MISMA jornada de la asignación (la nota queda en el día
+         que se está gestionando).
+      2. Fallback (asignación sin jornada o log legacy con jornada NULL):
+         el log MÁS RECIENTE del operador en el evento.
+    """
+    base_q = select(AttendanceLog).where(
+        AttendanceLog.event_id == assignment.event_id,
+        AttendanceLog.operator_id == assignment.operator_id,
+    )
+    if assignment.jornada_id:
+        log = (
+            await db.execute(
+                base_q.where(AttendanceLog.jornada_id == assignment.jornada_id)
+            )
+        ).scalar_one_or_none()
+        if log is not None:
+            return log
+    return (
+        await db.execute(
+            base_q.order_by(
+                AttendanceLog.check_in_time.desc().nulls_last(),
+                AttendanceLog.created_at.desc(),
+            )
+        )
+    ).scalars().first()
+
+
 @router.patch("/assignments/{assignment_id}/role")
 async def change_assignment_role(
     assignment_id: uuid.UUID,
@@ -1491,13 +1530,8 @@ async def change_assignment_role(
     # Anotar en el log de asistencia si ya hizo check-in
     role_note = f"cambio_rol:{old_name}->{new_role.name}"
     if assignment.status == "checked_in":
-        existing = await db.execute(
-            select(AttendanceLog).where(
-                AttendanceLog.event_id == assignment.event_id,
-                AttendanceLog.operator_id == assignment.operator_id,
-            )
-        )
-        log = existing.scalar_one_or_none()
+        # [JORNADAS] log de ESTA jornada (multi-día → varios logs, ver helper)
+        log = await _attendance_log_for_assignment(db, assignment)
         if log:
             parts = [p for p in (log.notes or "").split("|") if p]
             parts.append(role_note)
@@ -1598,13 +1632,8 @@ async def change_assignment_stage(
     # Anotar en el log de asistencia si ya hizo check-in
     stage_note = f"cambio_etapa:{old_stage}->{new_stage}"
     if assignment.status == "checked_in":
-        existing = await db.execute(
-            select(AttendanceLog).where(
-                AttendanceLog.event_id == assignment.event_id,
-                AttendanceLog.operator_id == assignment.operator_id,
-            )
-        )
-        log = existing.scalar_one_or_none()
+        # [JORNADAS] log de ESTA jornada (multi-día → varios logs, ver helper)
+        log = await _attendance_log_for_assignment(db, assignment)
         if log:
             parts = [p for p in (log.notes or "").split("|") if p]
             parts.append(stage_note)
