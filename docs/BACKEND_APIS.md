@@ -228,7 +228,7 @@ Needs, cuotas y asignaciones soportan `stage`: `previa` | `avanzada` | `evento` 
 - Import Excel: columna opcional `ETAPA` (default `evento`; valor invalido -> warning + `evento`); cupo del coordinador consume solo de la etapa de la fila.
 - Check-in (`/api/sync/events/{id}/checkin`): asignaciones identificadas por `(assignment_id, stage)`; un operador puede tener check-in en varias etapas. El check-in acepta `stage` opcional para mover al operador a la etapa en la que realmente ingresa.
 - `PATCH /api/sync/assignments/{id}/stage`: cambia la etapa de una asignación antes o después del check-in (`{"stage": "desmontaje"}`). Si ya hay check-in, anota `cambio_etapa:OLD->NEW` en el AttendanceLog (visible en el log de ingresos y su CSV).
-- `GET /api/sync/events/{id}/attendance-log.csv`: log completo de ingresos con etapa y notas de cambio de etapa.
+- `GET /api/sync/events/{id}/attendance-log.csv`: log completo de ingresos con etapa y notas de cambio de etapa. Delimitador `;` con primera línea `sep=;` (Excel separa en columnas con cualquier configuración regional), filas ordenadas por ingreso más reciente primero y **"Fecha Ingreso" en hora Colombia** (UTC-5). Los check-ins se guardan en UTC aware (online y offline), así el orden nunca se mezcla entre orígenes.
 
 ### Jornadas / eventos multi-día
 

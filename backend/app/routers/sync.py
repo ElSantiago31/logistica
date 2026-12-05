@@ -4,7 +4,7 @@ import io
 import logging
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -32,6 +32,14 @@ from app.websockets.manager import manager as ws_manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
+
+# [TZ] Colombia (UTC-5, sin horario de verano). Los check-ins se guardan en
+# UTC (datetimes AWARE) y al usuario se le presentan en hora colombiana.
+# Antes: ``datetime.utcnow()`` (naive) escrito en una columna timestamptz →
+# asyncpg lo interpretaba como hora LOCAL del host: en un servidor Bogotá
+# quedaba 5 horas ADELANTE y en el CSV de log se mezclaba con los check-in
+# offline (que sí llegan en UTC) → filas fuera de orden.
+CO_TZ = timezone(timedelta(hours=-5))
 
 # --- Presence tracking (Fase 3) ---
 # {event_id_str: {device_id: last_seen_epoch}}
@@ -631,19 +639,30 @@ async def _check_uniform_conflicts(
 
 
 def _parse_datetime(val):
-    """Convert ISO string or timestamp to datetime for DB."""
+    """Convert ISO string or timestamp to datetime for DB.
+
+    [TZ] Siempre devuelve un datetime AWARE en UTC:
+    - La columna ``check_in_time`` es timestamptz; un datetime naive es
+      interpretado por asyncpg como hora LOCAL del host → en un servidor
+      Bogotá queda 5h adelantado y se mezcla con los check-in online
+      (ver CO_TZ arriba).
+    - Un naive sin offset se asume UTC (mismo criterio que el check-in
+      online, que guarda ``now(timezone.utc)``).
+    """
     if val is None or val == "":
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
     if isinstance(val, datetime):
-        return val
+        return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
     try:
         # Handle ISO 8601 (e.g. "2026-06-13T20:00:00.000Z")
-        return datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except (ValueError, TypeError):
         try:
-            return datetime.fromisoformat(str(val))
+            dt = datetime.fromisoformat(str(val))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
         except (ValueError, TypeError):
-            return datetime.utcnow()
+            return datetime.now(timezone.utc)
 
 
 @router.post("/attendance")
@@ -1059,7 +1078,9 @@ async def check_in(
         operator_id=operator_id,
         assignment_id=assignment_id,
         jornada_id=jornada_id_res,
-        check_in_time=datetime.utcnow(),
+        # [TZ] AWARE en UTC (antes naive utcnow(): en un host con TZ Bogotá
+        # asyncpg lo interpretaba como local y quedaba 5h adelantado).
+        check_in_time=datetime.now(timezone.utc),
         check_in_method=method,
         verified_by=user.id,
         is_offline=False,
@@ -1292,6 +1313,19 @@ async def export_attendance_log_csv(
         _, _, stage_change = _parse_log_notes(notes)
         return stage_change.replace("->", " -> ") if stage_change else ""
 
+    def _fmt_bogota(dt):
+        """[TZ] 'Fecha Ingreso' en hora Colombia (UTC-5).
+
+        El dato se guarda en UTC; mostrarlo en UTC deja el CSV 5 horas
+        detrás del reloj del staff (y del log en pantalla, que muestra hora
+        local) — con check-ins cerca de medianoche hasta cambiaba de día.
+        """
+        if dt is None:
+            return ""
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)  # legacy naive = UTC
+        return dt.astimezone(CO_TZ).strftime("%d/%m/%Y %H:%M")
+
     # Delimitador ';' para que Excel en español (es-CO/es-ES) abra cada
     # campo en su propia celda (con ',' lo deja todo en una sola columna).
     STAGE_LABELS_CSV = {
@@ -1302,6 +1336,12 @@ async def export_attendance_log_csv(
     }
     output = io.StringIO()
     writer = csv.writer(output, delimiter=";")
+    # 'sep=;' como PRIMERA línea: Excel separa en columnas con cualquier
+    # configuración regional. Sin ella, si el Windows/Excel del usuario usa
+    # ',' como separador de listas (formato regional inglés), el archivo
+    # abre TODO en una sola columna y parece "descargado separado por
+    # comas". Excel lee esta línea como metadato y no la muestra.
+    output.write("sep=;\r\n")
     writer.writerow([
         "Fecha Ingreso", "Operador", "Documento", "Teléfono", "Coordinador",
         "Sobrecupo", "Rol", "Cambio de Rol", "Cambio de Etapa", "Etapa", "Estado",
@@ -1309,7 +1349,7 @@ async def export_attendance_log_csv(
     ])
     for log, assignment, operator, op_user, role, verifier in result.all():
         writer.writerow([
-            log.check_in_time.strftime("%d/%m/%Y %H:%M") if log.check_in_time else "",
+            _fmt_bogota(log.check_in_time),
             f"{op_user.first_name} {op_user.last_name}".strip() if op_user else "-",
             (op_user.document_number or "") if op_user else "",
             (op_user.phone or "") if op_user else "",

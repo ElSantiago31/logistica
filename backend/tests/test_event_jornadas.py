@@ -499,7 +499,9 @@ async def test_csv_filtro_jornada(client, jor_env, db):
     r_all = await client.get(
         f"/api/sync/events/{jor_env['event_id']}/attendance-log.csv", headers=hdr)
     assert r_all.status_code == 200
-    lines_all = [ln for ln in r_all.text.strip().splitlines() if ln.strip()]
+    # 'sep=;' es metadato para Excel: no cuenta como fila (lleva BOM delante)
+    lines_all = [ln for ln in r_all.text.strip().splitlines()
+                 if ln.strip() and not ln.lstrip("\ufeff").startswith("sep=")]
     assert len(lines_all) == 3  # header + 2 jornadas
 
     r_j1 = await client.get(
@@ -508,7 +510,8 @@ async def test_csv_filtro_jornada(client, jor_env, db):
         headers=hdr,
     )
     assert r_j1.status_code == 200, r_j1.text
-    lines_j1 = [ln for ln in r_j1.text.strip().splitlines() if ln.strip()]
+    lines_j1 = [ln for ln in r_j1.text.strip().splitlines()
+                if ln.strip() and not ln.lstrip("\ufeff").startswith("sep=")]
     assert len(lines_j1) == 2  # header + 1 (solo esa jornada)
 
 
@@ -1107,7 +1110,8 @@ async def test_csv_jornada_inexistente_vacio(client, jor_env):
         headers=hdr,
     )
     assert r.status_code == 200, r.text
-    lines = [ln for ln in r.text.strip().splitlines() if ln.strip()]
+    lines = [ln for ln in r.text.strip().splitlines()
+             if ln.strip() and not ln.lstrip("\ufeff").startswith("sep=")]
     assert len(lines) == 1  # solo el encabezado
 
 

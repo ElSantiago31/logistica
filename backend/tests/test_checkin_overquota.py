@@ -217,6 +217,10 @@ async def test_attendance_log_csv_downloads(client, overquota_env):
     assert "csv" in resp.headers.get("content-type", "")
     # utf-8-sig agrega BOM para Excel: quitarlo antes de parsear
     text = resp.text.lstrip("\ufeff")
+    # 'sep=;' (metadato para que Excel separe por celdas en CUALQUIER
+    # configuracion regional) va como primera linea: quitarla para parsear
+    assert text.startswith("sep=;"), f"falta linea sep=;: {text[:40]!r}"
+    text = text.split("\n", 1)[1]
     # Delimitador ';' para que Excel en espanol separe por celdas
     rows = list(csv.reader(StringIO(text), delimiter=";"))
     assert len(rows) == 3  # header + 2 filas (o1 08:05, o3 09:30)
@@ -232,6 +236,9 @@ async def test_attendance_log_csv_downloads(client, overquota_env):
     assert _dt(rows[1][0]) > _dt(rows[2][0]), f"CSV desordenado: {rows[1][0]} !> {rows[2][0]}"
     o1_row = next(r for r in rows[1:] if "90002" in r)
     o3_row = next(r for r in rows[1:] if "90004" in r)
+    # [TZ] Fecha Ingreso en hora Colombia (UTC-5): 08:05Z → 03:05, 09:30Z → 04:30
+    assert o1_row[0] == "30/08/2026 03:05", f"hora Bogotá incorrecta: {o1_row[0]!r}"
+    assert o3_row[0] == "30/08/2026 04:30", f"hora Bogotá incorrecta: {o3_row[0]!r}"
     # Etapa actual de la asignación (default 'evento' -> 'Evento')
     assert o1_row[header.index("Etapa")] == "Evento", (
         f"etapa default deberia ser Evento: {o1_row[header.index('Etapa')]!r}"
@@ -286,6 +293,8 @@ async def test_change_role_endpoint_and_csv(client, overquota_env):
     )
     assert resp3.status_code == 200
     text = resp3.text.lstrip("\ufeff")
+    if text.startswith("sep=;"):
+        text = text.split("\n", 1)[1]
     rows = list(csv.reader(StringIO(text), delimiter=";"))
     header = rows[0]
     o1_row = next(r for r in rows[1:] if "90002" in r)
