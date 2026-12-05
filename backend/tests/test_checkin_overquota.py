@@ -3,10 +3,12 @@
 de log de ingresos y del cambio de rol en check-in (ver docs/FASE4.x).
 """
 import csv
+import io
 import uuid
 from datetime import datetime, timezone
 from io import StringIO
 
+import openpyxl
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -257,6 +259,45 @@ async def test_attendance_log_csv_downloads(client, overquota_env):
     assert o1_row[rol_idx] == "Brigadista Test"
     cr_idx = header.index("Cambio de Rol")
     assert o1_row[cr_idx] == "", f"sin cambio de rol deberia ser vacio: {o1_row[cr_idx]!r}"
+
+
+@pytest.mark.asyncio
+async def test_attendance_log_xlsx_downloads(client, overquota_env):
+    """El botón de descarga usa .xlsx: tildes intactas, columnas y orden.
+
+    El CSV depende del Excel regional que lo abra (separador de listas y
+    BOM); el .xlsx siempre sale con columnas separadas y UTF-8 correcto.
+    """
+    resp = await client.get(
+        f"/api/sync/events/{overquota_env['event_id']}/attendance-log.xlsx",
+        headers={"Authorization": f"Bearer {overquota_env['token']}"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert "spreadsheetml" in resp.headers.get("content-type", "")
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    ws = wb.active
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    assert len(rows) == 3  # header + 2 filas (o1 08:05Z, o3 09:30Z)
+    header = rows[0]
+    assert len(header) == 14, f"deben ser 14 columnas, hay {len(header)}"
+    # Tildes intactas (motivo del cambio de CSV a Excel en el botón)
+    assert header[0] == "Fecha Ingreso", f"tildes rotas: {header[0]!r}"
+    assert header[3] == "Teléfono", f"tildes rotas: {header[3]!r}"
+    assert header[11] == "Método", f"tildes rotas: {header[11]!r}"
+    assert header[13] == "Registrado Por", f"tildes rotas: {header[13]!r}"
+    # Orden DESC + hora Bogotá (UTC-5): 09:30Z→04:30 primero, 08:05Z→03:05
+    assert rows[1][0] == "30/08/2026 04:30", f"hora Bogotá: {rows[1][0]!r}"
+    assert rows[2][0] == "30/08/2026 03:05", f"hora Bogotá: {rows[2][0]!r}"
+    o1_row = next(r for r in rows[1:] if "90002" in str(r[2]))
+    assert o1_row[10] == "Ingresó"  # Estado
+    o3_row = next(r for r in rows[1:] if "90004" in str(r[2]))
+    idx_sobre = header.index("Sobrecupo")
+    assert o3_row[idx_sobre] == "SÍ (XIMENA)", f"o3 sobrecupo: {o3_row[idx_sobre]!r}"
+    # Descarga exige auth (no crashea sin token)
+    resp2 = await client.get(
+        f"/api/sync/events/{overquota_env['event_id']}/attendance-log.xlsx"
+    )
+    assert resp2.status_code in (401, 403)
 
 
 @pytest.mark.asyncio

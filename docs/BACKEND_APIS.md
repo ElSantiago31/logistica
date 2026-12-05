@@ -228,7 +228,8 @@ Needs, cuotas y asignaciones soportan `stage`: `previa` | `avanzada` | `evento` 
 - Import Excel: columna opcional `ETAPA` (default `evento`; valor invalido -> warning + `evento`); cupo del coordinador consume solo de la etapa de la fila.
 - Check-in (`/api/sync/events/{id}/checkin`): asignaciones identificadas por `(assignment_id, stage)`; un operador puede tener check-in en varias etapas. El check-in acepta `stage` opcional para mover al operador a la etapa en la que realmente ingresa.
 - `PATCH /api/sync/assignments/{id}/stage`: cambia la etapa de una asignación antes o después del check-in (`{"stage": "desmontaje"}`). Si ya hay check-in, anota `cambio_etapa:OLD->NEW` en el AttendanceLog (visible en el log de ingresos y su CSV).
-- `GET /api/sync/events/{id}/attendance-log.csv`: log completo de ingresos con etapa y notas de cambio de etapa. Delimitador `;` con primera línea `sep=;` (Excel separa en columnas con cualquier configuración regional), filas ordenadas por ingreso más reciente primero y **"Fecha Ingreso" en hora Colombia** (UTC-5). Los check-ins se guardan en UTC aware (online y offline), así el orden nunca se mezcla entre orígenes.
+- `GET /api/sync/events/{id}/attendance-log.xlsx`: log completo de ingresos en **Excel** (el formato del botón 📥 Descargar del check-in). Siempre abre con columnas separadas y tildes correctas en cualquier Excel/Sheets (el CSV depende de la configuración regional del equipo: separador de listas y detección del BOM UTF-8). Filas ordenadas por ingreso más reciente primero y **"Fecha Ingreso" en hora Colombia** (UTC-5). Acepta `?jornada_id=` para filtrar por día.
+- `GET /api/sync/events/{id}/attendance-log.csv`: misma data en CSV (delimitador `;`, primera línea `sep=;`, BOM UTF-8, hora Colombia) — para scripts/automatizaciones; en Excel no es 100% confiable según el equipo.
 
 ### Jornadas / eventos multi-día
 
@@ -297,7 +298,8 @@ El webhook recibe mensajes de WhatsApp y procesa palabras clave:
 | `GET` | `/api/sync/events/{id}/attendance` | User | Obtener registros de asistencia |
 | `POST` | `/api/sync/events/{id}/checkin` | User | Check-in manual o QR (con `stage` opcional) |
 | `PATCH` | `/api/sync/assignments/{id}/stage` | User | Cambiar etapa de una asignación (pre/post check-in) |
-| `GET` | `/api/sync/events/{id}/attendance-log.csv` | User | Log de ingresos en CSV (incluye etapa) |
+| `GET` | `/api/sync/events/{id}/attendance-log.xlsx` | User | Log de ingresos en Excel (incluye etapa; botón del check-in) |
+| `GET` | `/api/sync/events/{id}/attendance-log.csv` | User | Log de ingresos en CSV (incluye etapa; para scripts) |
 
 ### Flujo Offline
 1. Antes del evento: `GET /sync/events/{id}/offline` → IndexedDB

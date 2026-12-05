@@ -328,7 +328,7 @@
                 <span class="text-xs text-gray-400" id="checkin-log-count">0 registros</span>
                 <button id="btn-download-log" onclick="downloadAttendanceLog()"
                     class="px-2 py-1 rounded-lg text-xs font-medium border transition hover:bg-amber-50"
-                    style="border-color:#cf9b62; color:#5d4224;" title="Descargar el log completo de ingresos en CSV">
+                    style="border-color:#cf9b62; color:#5d4224;" title="Descargar el log completo de ingresos en Excel (.xlsx)">
                     📥 Descargar
                 </button>
             </div>
@@ -2294,14 +2294,18 @@ function _updateViewersBadge(count) {
     }
 }
 
-// Descarga el log completo de ingresos del evento en CSV desde el backend
-// (GET /api/sync/events/{id}/attendance-log.csv).
+// Descarga el log completo de ingresos del evento en EXCEL desde el backend
+// (GET /api/sync/events/{id}/attendance-log.xlsx). Se usa .xlsx y no CSV
+// porque el CSV depende de la configuración regional del Excel que lo abre:
+// con separador de listas ',' abre todo en una columna, y la línea 'sep=;'
+// tras el BOM UTF-8 hace que algunos Excel decodifiquen como ANSI y rompan
+// las tildes ("Teléfono" → "TelÃ©fono"). El Excel siempre sale bien.
 async function downloadAttendanceLog() {
     const btn = document.getElementById('btn-download-log');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Descargando...'; }
     try {
         // [JORNADAS] en eventos multi-día el log se filtra a la jornada activa
-        let csvUrl = `/api/sync/events/${EVENT_ID}/attendance-log.csv`;
+        let csvUrl = `/api/sync/events/${EVENT_ID}/attendance-log.xlsx`;
         const jid = _activeJornada();
         if (jid) csvUrl += `?jornada_id=${encodeURIComponent(jid)}`;
         const resp = await Auth.apiFetch(csvUrl, {
@@ -2312,7 +2316,7 @@ async function downloadAttendanceLog() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `log_ingresos_${EVENT_ID.slice(0, 8)}_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `log_ingresos_${EVENT_ID.slice(0, 8)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
         document.body.appendChild(a);
         a.click();
         a.remove();

@@ -1239,22 +1239,85 @@ async def get_coordinator_quotas_endpoint(
     }
 
 
-@router.get("/events/{event_id}/attendance-log.csv")
-async def export_attendance_log_csv(
-    event_id: uuid.UUID,
-    jornada_id: Optional[uuid.UUID] = Query(None, description="[JORNADAS] filtrar por jornada"),
-    db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
-):
-    """Descarga el log completo de ingresos (check-ins) del evento en CSV.
+# ============================================================
+#  LOG DE INGRESOS — export CSV + Excel (misma fuente de datos)
+# ============================================================
+# Columnas compartidas por ambos formatos. El botón 📥 Descargar del
+# check-in usa el .xlsx: un CSV no se abre confiablemente en Excel en
+# todos los equipos (';' solo separa si el separador de listas regional
+# es ';' y la línea 'sep=;' tras el BOM hace que algunos Excel ignoren
+# la detección UTF-8 → tildes rotas: "TelÃ©fono"). El Excel siempre sale
+# con columnas y tildes correctas.
+LOG_HEADER = [
+    "Fecha Ingreso", "Operador", "Documento", "Teléfono", "Coordinador",
+    "Sobrecupo", "Rol", "Cambio de Rol", "Cambio de Etapa", "Etapa", "Estado",
+    "Método", "Offline", "Registrado Por",
+]
+_LOG_METHOD_LABELS = {
+    "manual": "Manual",
+    "qr": "Código QR",
+    "offline": "Offline",
+}
+_LOG_STATUS_LABELS = {
+    "pending": "Pendiente",
+    "confirmed": "Confirmado",
+    "checked_in": "Ingresó",
+    "rejected": "Rechazado",
+    "standby": "En espera",
+    "no_show": "No asistió",
+    "sin_acreditacion": "Sin acreditación",
+}
+_LOG_STAGE_LABELS = {
+    "previa": "Previa",
+    "avanzada": "Avanzada",
+    "evento": "Evento",
+    "desmontaje": "Desmontaje",
+}
 
-    Accesible para el mismo staff que ve la página de check-in
-    (admin/superadmin/checkin/intendencia/coordinador/operador-checkin).
+
+def _log_pretty(value, mapping):
+    v = (value or "").strip()
+    return mapping.get(v.lower(), v)
+
+
+def _log_sobrecupo_cell(notes):
+    """Siempre visible: 'No' = dentro de cupo; 'SÍ (COORD)' = sobre el cupo."""
+    if (notes or "").startswith("sobrecupo:"):
+        coord = notes.split(":", 1)[1].strip()
+        return f"SÍ ({coord})" if coord else "SÍ"
+    return "No"
+
+
+def _log_role_change_cell(notes):
+    """'OLD -> NEW' si hubo cambio de rol en el check-in, '' si no."""
+    _, role_change, _ = _parse_log_notes(notes)
+    return role_change.replace("->", " -> ") if role_change else ""
+
+
+def _log_stage_change_cell(notes):
+    """'OLD -> NEW' si hubo cambio de etapa en el check-in, '' si no."""
+    _, _, stage_change = _parse_log_notes(notes)
+    return stage_change.replace("->", " -> ") if stage_change else ""
+
+
+def _fmt_bogota(dt):
+    """[TZ] 'Fecha Ingreso' en hora Colombia (UTC-5).
+
+    El dato se guarda en UTC; mostrarlo en UTC deja el archivo 5 horas
+    detrás del reloj del staff (y del log en pantalla, que muestra hora
+    local) — con check-ins cerca de medianoche hasta cambiaba de día.
     """
+    if dt is None:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)  # legacy naive = UTC
+    return dt.astimezone(CO_TZ).strftime("%d/%m/%Y %H:%M")
+
+
+async def _attendance_log_rows(db, event_id, jornada_id=None):
+    """Consulta el log de ingresos del evento, más reciente primero."""
     from sqlalchemy.orm import aliased
     from app.models.roles import Role
-
-    await _resolve_staff_access(db, user, event_id)
 
     Verifier = aliased(User)
     base_q = (
@@ -1275,105 +1338,126 @@ async def export_attendance_log_csv(
             AttendanceLog.created_at.desc(),
         )
     )
+    return result.all()
 
-    # --- Formato legible para humanos (se abre en Excel) ---
-    METHOD_LABELS = {
-        "manual": "Manual",
-        "qr": "Código QR",
-        "offline": "Offline",
-    }
-    STATUS_LABELS = {
-        "pending": "Pendiente",
-        "confirmed": "Confirmado",
-        "checked_in": "Ingresó",
-        "rejected": "Rechazado",
-        "standby": "En espera",
-        "no_show": "No asistió",
-        "sin_acreditacion": "Sin acreditación",
-    }
 
-    def _pretty(value, mapping):
-        v = (value or "").strip()
-        return mapping.get(v.lower(), v)
+def _log_row_cells(log, assignment, operator, op_user, role, verifier):
+    """Las 14 celdas de una fila del log (idénticas en CSV y Excel)."""
+    return [
+        _fmt_bogota(log.check_in_time),
+        f"{op_user.first_name} {op_user.last_name}".strip() if op_user else "-",
+        (op_user.document_number or "") if op_user else "",
+        (op_user.phone or "") if op_user else "",
+        (
+            getattr(assignment, "admitted_by", None)
+            or getattr(assignment, "programmed_by", None)
+            or ""
+        ) if assignment else "",
+        _log_sobrecupo_cell(log.notes),
+        role.name if role else "",
+        _log_role_change_cell(log.notes),
+        _log_stage_change_cell(log.notes),
+        _LOG_STAGE_LABELS.get(
+            getattr(assignment, "stage", None) or DEFAULT_STAGE,
+            getattr(assignment, "stage", "") or "Evento",
+        ),
+        _log_pretty(assignment.status, _LOG_STATUS_LABELS) if assignment else "",
+        _log_pretty(log.check_in_method, _LOG_METHOD_LABELS),
+        "Sí" if log.is_offline else "No",
+        f"{verifier.first_name} {verifier.last_name}".strip() if verifier else "",
+    ]
 
-    def _sobrecupo_cell(notes):
-        """Siempre visible: 'No' = dentro de cupo; 'SÍ (COORD)' = sobre el cupo."""
-        if (notes or "").startswith("sobrecupo:"):
-            coord = notes.split(":", 1)[1].strip()
-            return f"SÍ ({coord})" if coord else "SÍ"
-        return "No"
 
-    def _role_change_cell(notes):
-        """'OLD -> NEW' si hubo cambio de rol en el check-in, '' si no."""
-        _, role_change, _ = _parse_log_notes(notes)
-        return role_change.replace("->", " -> ") if role_change else ""
+@router.get("/events/{event_id}/attendance-log.csv")
+async def export_attendance_log_csv(
+    event_id: uuid.UUID,
+    jornada_id: Optional[uuid.UUID] = Query(None, description="[JORNADAS] filtrar por jornada"),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Descarga el log completo de ingresos (check-ins) del evento en CSV.
 
-    def _stage_change_cell(notes):
-        """'OLD -> NEW' si hubo cambio de etapa en el check-in, '' si no."""
-        _, _, stage_change = _parse_log_notes(notes)
-        return stage_change.replace("->", " -> ") if stage_change else ""
+    Accesible para el mismo staff que ve la página de check-in
+    (admin/superadmin/checkin/intendencia/coordinador/operador-checkin).
 
-    def _fmt_bogota(dt):
-        """[TZ] 'Fecha Ingreso' en hora Colombia (UTC-5).
+    El botón del check-in usa el .xlsx (ver abajo): este CSV queda para
+    scripts/automatizaciones — en Excel depende de la configuración
+    regional del equipo (';' + BOM) y la línea 'sep=;' no es 100% fiable.
+    """
+    await _resolve_staff_access(db, user, event_id)
+    rows = await _attendance_log_rows(db, event_id, jornada_id)
 
-        El dato se guarda en UTC; mostrarlo en UTC deja el CSV 5 horas
-        detrás del reloj del staff (y del log en pantalla, que muestra hora
-        local) — con check-ins cerca de medianoche hasta cambiaba de día.
-        """
-        if dt is None:
-            return ""
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)  # legacy naive = UTC
-        return dt.astimezone(CO_TZ).strftime("%d/%m/%Y %H:%M")
-
-    # Delimitador ';' para que Excel en español (es-CO/es-ES) abra cada
-    # campo en su propia celda (con ',' lo deja todo en una sola columna).
-    STAGE_LABELS_CSV = {
-        "previa": "Previa",
-        "avanzada": "Avanzada",
-        "evento": "Evento",
-        "desmontaje": "Desmontaje",
-    }
     output = io.StringIO()
     writer = csv.writer(output, delimiter=";")
-    # 'sep=;' como PRIMERA línea: Excel separa en columnas con cualquier
+    # 'sep=;' como PRIMERA línea: Excel separa por celdas en CUALQUIER
     # configuración regional. Sin ella, si el Windows/Excel del usuario usa
     # ',' como separador de listas (formato regional inglés), el archivo
     # abre TODO en una sola columna y parece "descargado separado por
     # comas". Excel lee esta línea como metadato y no la muestra.
     output.write("sep=;\r\n")
-    writer.writerow([
-        "Fecha Ingreso", "Operador", "Documento", "Teléfono", "Coordinador",
-        "Sobrecupo", "Rol", "Cambio de Rol", "Cambio de Etapa", "Etapa", "Estado",
-        "Método", "Offline", "Registrado Por",
-    ])
-    for log, assignment, operator, op_user, role, verifier in result.all():
-        writer.writerow([
-            _fmt_bogota(log.check_in_time),
-            f"{op_user.first_name} {op_user.last_name}".strip() if op_user else "-",
-            (op_user.document_number or "") if op_user else "",
-            (op_user.phone or "") if op_user else "",
-            (
-                getattr(assignment, "admitted_by", None)
-                or getattr(assignment, "programmed_by", None)
-                or ""
-            ) if assignment else "",
-            _sobrecupo_cell(log.notes),
-            role.name if role else "",
-            _role_change_cell(log.notes),
-            _stage_change_cell(log.notes),
-            STAGE_LABELS_CSV.get(getattr(assignment, "stage", None) or DEFAULT_STAGE, getattr(assignment, "stage", "") or "Evento"),
-            _pretty(assignment.status, STATUS_LABELS) if assignment else "",
-            _pretty(log.check_in_method, METHOD_LABELS),
-            "Sí" if log.is_offline else "No",
-            f"{verifier.first_name} {verifier.last_name}".strip() if verifier else "",
-        ])
+    writer.writerow(LOG_HEADER)
+    for row in rows:
+        writer.writerow(_log_row_cells(*row))
 
     stamp = datetime.utcnow().strftime("%Y%m%d_%H%M")
     filename = f"log_ingresos_{str(event_id)[:8]}_{stamp}.csv"
     return StreamingResponse(
         io.BytesIO(output.getvalue().encode("utf-8-sig")),
         media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.get("/events/{event_id}/attendance-log.xlsx")
+async def export_attendance_log_xlsx(
+    event_id: uuid.UUID,
+    jornada_id: Optional[uuid.UUID] = Query(None, description="[JORNADAS] filtrar por jornada"),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Descarga el log completo de ingresos (check-ins) del evento en Excel.
+
+    Es el formato del botón 📥 Descargar del check-in. Un CSV no se abre
+    confiablemente en Excel en todos los equipos:
+    - el ';' solo separa en columnas si el separador de listas regional
+      del Windows/Excel es ';' (es-CO); con ',' abre todo en una columna;
+    - la línea 'sep=;' tras el BOM UTF-8 hace que algunos Excel ignoren
+      la detección del BOM → decodifica como ANSI → tildes rotas
+      ("Teléfono" → "TelÃ©fono").
+
+    El .xlsx siempre abre con columnas separadas y tildes correctas en
+    cualquier equipo/Excel/Google Sheets. Misma data, columnas y orden
+    que el CSV (más reciente primero, hora Colombia).
+    """
+    await _resolve_staff_access(db, user, event_id)
+    rows = await _attendance_log_rows(db, event_id, jornada_id)
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Log de ingresos"
+    ws.append(LOG_HEADER)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for row in rows:
+        ws.append(_log_row_cells(*row))
+
+    # Anchos legibles + fila de encabezado fija al hacer scroll
+    widths = [17, 32, 16, 16, 18, 14, 24, 24, 24, 14, 14, 14, 10, 22]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+    filename = f"log_ingresos_{str(event_id)[:8]}_{stamp}.xlsx"
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue()),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
