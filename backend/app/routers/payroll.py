@@ -1096,6 +1096,23 @@ async def download_planilla_coordinador(
         if jornada_filter and jornada_filter not in jornada_map:
             raise HTTPException(400, "La jornada indicada no pertenece a este evento")
 
+        # [JORNADAS] id → fecha de cada jornada. La FECHA del encabezado de la
+        # planilla es la del DÍA que se está descargando (el pago/liquidación es
+        # por jornada), NO la fecha de inicio del evento: con filtro
+        # jornada_id=Día 2 el encabezado debe mostrar la fecha del Día 2.
+        # Sin filtro → start_date del evento (comportamiento previo).
+        jor_fecha: dict = {}
+        if jornada_filter or group_by == "jornada":
+            from app.models.events import EventJornada as _EventJornada
+
+            jor_r = await db.execute(
+                select(_EventJornada).where(_EventJornada.event_id == event_id)
+            )
+            jor_fecha = {str(j.id): j.fecha for j in jor_r.scalars().all()}
+        planilla_date = jor_fecha.get(jornada_filter) if jornada_filter else None
+        if planilla_date is None:
+            planilla_date = event.start_date
+
         # Operadores checked_in del evento, con datos para la planilla
         result = await db.execute(
             select(EventAssignment, Operator, User, Role)
@@ -1246,6 +1263,9 @@ async def download_planilla_coordinador(
             # [JORNADAS] jornada de esta asignación (para group_by="jornada")
             "jornada_label": jor_label or "SIN JORNADA",
             "jornada_orden": jor_orden,
+            # [JORNADAS] fecha de la jornada: la FECHA del encabezado de la
+            # hoja cuando se agrupa por día (cada hoja = un pago de ese día).
+            "jornada_fecha": jor_fecha.get(str(assignment.jornada_id)),
             # Doble turno: NOVEDAD "doble_turno" registrada en el módulo
             # de novedades; visible SOLO en la última jornada del operador.
             "double_shift": (
@@ -1307,7 +1327,7 @@ async def download_planilla_coordinador(
         try:
             file_bytes = generate_planilla_pdf(
                 event_name=event.name,
-                event_date=event.start_date,
+                event_date=planilla_date,
                 event_location=event.location,
                 operators=operators,
                 group_by=group_by,
@@ -1331,7 +1351,7 @@ async def download_planilla_coordinador(
         try:
             file_bytes = generate_planilla_xlsx(
                 event_name=event.name,
-                event_date=event.start_date,
+                event_date=planilla_date,
                 event_location=event.location,
                 operators=operators,
                 group_by=group_by,

@@ -798,6 +798,47 @@ async def test_planilla_group_por_jornada(client, pay_env):
 
 
 @pytest.mark.asyncio
+async def test_planilla_fecha_por_jornada(client, pay_env):
+    """[JORNADAS] La FECHA (D7) del encabezado de la planilla es la del DÍA
+    descargado, no la de inicio del evento: con filtro jornada_id muestra la
+    fecha de esa jornada y con group_by=jornada cada hoja lleva la fecha de
+    SU día (cada hoja = un pago de ese día). Sin filtro/agrupado → fecha del
+    evento (comportamiento previo conservado)."""
+    hdr = {"Authorization": f"Bearer {pay_env['token']}"}
+    base = f"/api/payroll/events/{pay_env['event_id']}/planilla-coordinador"
+
+    f_dia1 = _co_day_at(0).strftime("%d/%m/%Y")  # Día 1 (hoy = start_date)
+    f_dia2 = _co_day_at(1).strftime("%d/%m/%Y")  # Día 2 (mañana)
+
+    # Sin filtro y sin agrupar por jornada → fecha de inicio del evento (Día 1)
+    r_ev = await client.get(f"{base}?group_by=none", headers=hdr)
+    assert r_ev.status_code == 200, r_ev.text
+    wb_ev = _openpyxl.load_workbook(_io.BytesIO(r_ev.content))
+    assert wb_ev.active["D7"].value == f_dia1, wb_ev.active["D7"].value
+
+    # Filtro jornada_id=Día 2 → encabezado con la fecha del Día 2
+    r_f = await client.get(f"{base}?group_by=none&jornada_id={pay_env['j2']}", headers=hdr)
+    assert r_f.status_code == 200, r_f.text
+    wb_f = _openpyxl.load_workbook(_io.BytesIO(r_f.content))
+    assert wb_f.active["D7"].value == f_dia2, wb_f.active["D7"].value
+
+    # group_by=jornada (sin filtro) → cada hoja con la fecha de SU día
+    r_g = await client.get(f"{base}?group_by=jornada", headers=hdr)
+    assert r_g.status_code == 200, r_g.text
+    wb_g = _openpyxl.load_workbook(_io.BytesIO(r_g.content))
+    assert len(wb_g.sheetnames) == 2, wb_g.sheetnames
+    for s in wb_g.sheetnames:
+        expected = f_dia2 if "DIA 2" in s else f_dia1
+        assert wb_g[s]["D7"].value == expected, f"{s}: {wb_g[s]['D7'].value}"
+
+    # Filtro por el Día 1 (= start_date): la fecha no cambia (coinciden)
+    r_f1 = await client.get(f"{base}?group_by=none&jornada_id={pay_env['j1']}", headers=hdr)
+    assert r_f1.status_code == 200, r_f1.text
+    wb_f1 = _openpyxl.load_workbook(_io.BytesIO(r_f1.content))
+    assert wb_f1.active["D7"].value == f_dia1
+
+
+@pytest.mark.asyncio
 async def test_invoices_bulk_por_jornada(client, pay_env):
     """[JORNADAS] 25. Facturas PDF (ZIP) y recibo individual POR DÍA: el ZIP se
     filtra a la jornada indicada y el recibo lleva la fecha del día pagado."""

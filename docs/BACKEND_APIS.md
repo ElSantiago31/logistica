@@ -340,6 +340,12 @@ Operadores registrados con codigo de referido asignados a un evento SIN coordina
 - `group_by=stage`: Excel con una hoja por etapa en orden cronologico (PREVIA -> AVANZADA -> EVENTO -> DESMONTAJE); tambien en PDF.
 - Operador multi-etapa aparece en cada planilla de sus etapas con la fila marcada DOBLE TURNO (relleno amarillo + etiqueta; cobra la tarifa de cada etapa).
 
+### Planillas por jornada
+
+- La **FECHA del encabezado** de la planilla es la del DÍA que se descarga (el pago/liquidación es por jornada), no la de inicio del evento: con `jornada_id` muestra la fecha de esa jornada; con `group_by=jornada` cada hoja lleva la fecha de su día; sin filtro ni agrupado por día → fecha de inicio del evento.
+- `jornada_id={id}`: limita la planilla a una sola jornada (el nombre de archivo incluye `_soloDiaN`).
+- `group_by=jornada`: una hoja por día en orden cronológico (DIA 1, DIA 2, ...); aplica igual a Excel y PDF (el PDF se genera desde el Excel).
+
 ---
 
 ## 9. Reports Router (`/api/reports`)

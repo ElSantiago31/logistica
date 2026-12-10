@@ -747,12 +747,20 @@ def generate_planilla_xlsx(
             key=lambda kv: min(op.get("jornada_orden", 99) for op in kv[1]),
         )
         for jor_label, ops in ordered:
+            # [JORNADAS] la FECHA del encabezado de cada hoja es la de SU día
+            # (cada hoja = un pago de esa jornada), no la fecha de inicio del
+            # evento. La clave "jornada_fecha" la agrega el router por
+            # asignación; el PDF hereda este comportamiento (delega aquí).
+            jor_date = next(
+                (op.get("jornada_fecha") for op in ops if op.get("jornada_fecha")),
+                None,
+            )
             sheets_created.extend(
                 _render_pages(
                     template_wb=template_wb,
                     template_ws=template_ws,
                     event_name=event_name,
-                    event_date=event_date,
+                    event_date=jor_date or event_date,
                     event_location=event_location,
                     sheet_label=jor_label,
                     operators=ops,
